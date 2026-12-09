@@ -1,0 +1,362 @@
+import {
+	MarkdownPostProcessorContext,
+	MarkdownView,
+	Notice,
+	Platform,
+	Plugin,
+	TFile,
+	normalizePath,
+} from "obsidian";
+import {
+	ALL_SECTIONS,
+	CURRENT_DATA_VERSION,
+	DEFAULT_SETTINGS,
+	DashboardInfo,
+	PluginSettings,
+	Section,
+	Session,
+} from "./types";
+import { SessionStore } from "./store";
+import { DashboardBlock } from "./ui";
+import { DashboardPicker, EditSessionModal, PromptModal } from "./modals";
+import { StudySettingTab } from "./settings";
+import { formatClock } from "./stats";
+import {
+	EditInput,
+	blockText,
+	convertToCustom,
+	customLayout,
+	findMissing,
+	parseId,
+	slugify,
+} from "./logic";
+
+export default class StudyDashboardPlugin extends Plugin {
+	settings!: PluginSettings;
+	store!: SessionStore;
+	private listeners = new Set<() => void>();
+	private statusEl: HTMLElement | null = null;
+	private indexedOnce = false;
+
+	async onload(): Promise<void> {
+		await this.loadSettings();
+		this.store = new SessionStore(
+			this.app,
+			() => this.settings,
+			() => this.refresh()
+		);
+
+		this.addSettingTab(new StudySettingTab(this.app, this));
+
+		// Option A: one block that draws the whole dashboard (updates with the plugin).
+		this.registerMarkdownCodeBlockProcessor("study-dashboard", (src, el, ctx) =>
+			this.mount(src, el, ctx, ALL_SECTIONS)
+		);
+		// Option B: separate blocks for people who want their own layout.
+		for (const sec of ALL_SECTIONS) {
+			this.registerMarkdownCodeBlockProcessor(`study-${sec}`, (src, el, ctx) =>
+				this.mount(src, el, ctx, [sec])
+			);
+		}
+
+		this.addCommand({
+			id: "create-dashboard",
+			name: "Create study dashboard",
+			callback: () => this.createDashboardFlow(),
+		});
+		this.addCommand({
+			id: "toggle-session",
+			name: "Start or stop study session",
+			callback: () =>
+				this.pickDashboard((d) => {
+					const running = this.store.getRunning(d.id);
+					if (running) void this.stopSession(running);
+					else void this.startSession(d.id, d.lastSubject, "");
+				}),
+		});
+		this.addCommand({
+			id: "convert-to-custom",
+			name: "Convert dashboard to custom blocks",
+			callback: () => void this.convertActiveNote(),
+		});
+		this.addCommand({
+			id: "update-custom",
+			name: "Update custom dashboard (add missing blocks)",
+			callback: () => void this.updateActiveNote(),
+		});
+
+		this.app.workspace.onLayoutReady(() => {
+			this.store.reindexAll();
+			this.registerEvent(
+				this.app.metadataCache.on("changed", (f) => this.store.upsertFromCache(f))
+			);
+			this.registerEvent(
+				this.app.metadataCache.on("resolved", () => {
+					if (this.indexedOnce) return;
+					this.indexedOnce = true;
+					this.store.reindexAll();
+				})
+			);
+			this.registerEvent(this.app.vault.on("delete", (f) => this.store.drop(f.path)));
+			this.registerEvent(this.app.vault.on("rename", (f, old) => this.store.moved(f, old)));
+		});
+
+		if (Platform.isDesktop) {
+			this.statusEl = this.addStatusBarItem();
+			this.statusEl.addClass("sd-status");
+			this.registerInterval(window.setInterval(() => this.updateStatus(), 1000));
+			this.onRefresh(() => this.updateStatus());
+			this.updateStatus();
+		}
+	}
+
+	onunload(): void {
+		this.listeners.clear();
+	}
+
+	// ---------- settings ----------
+
+	async loadSettings(): Promise<void> {
+		const saved = (await this.loadData()) as Partial<PluginSettings> | null;
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+		this.settings.dashboards = { ...(saved?.dashboards ?? {}) };
+		for (const d of Object.values(this.settings.dashboards)) {
+			d.subjects = d.subjects ?? [];
+			d.lastSubject = d.lastSubject ?? "";
+		}
+		this.migrate();
+	}
+
+	/** Place for future data migrations. Never deletes or rewrites session notes silently. */
+	private migrate(): void {
+		if (this.settings.dataVersion < CURRENT_DATA_VERSION) {
+			this.settings.dataVersion = CURRENT_DATA_VERSION;
+			void this.saveSettings();
+		}
+	}
+
+	async saveSettings(): Promise<void> {
+		await this.saveData(this.settings);
+	}
+
+	// ---------- refresh plumbing ----------
+
+	onRefresh(cb: () => void): () => void {
+		this.listeners.add(cb);
+		return () => {
+			this.listeners.delete(cb);
+		};
+	}
+
+	refresh(): void {
+		for (const cb of [...this.listeners]) cb();
+	}
+
+	private updateStatus(): void {
+		if (!this.statusEl) return;
+		const running = this.store.allRunning()[0];
+		if (!running) {
+			this.statusEl.style.display = "none";
+			return;
+		}
+		const dash = this.settings.dashboards[running.dashboardId];
+		this.statusEl.style.display = "";
+		this.statusEl.setText(
+			`● ${running.subject || dash?.name || "Study"} ${formatClock(Date.now() - running.start.getTime())}`
+		);
+	}
+
+	// ---------- dashboards ----------
+
+	private mount(
+		src: string,
+		el: HTMLElement,
+		ctx: MarkdownPostProcessorContext,
+		sections: Section[]
+	): void {
+		const id = parseId(src);
+		if (!id) {
+			el.createDiv({
+				cls: "sd-empty",
+				text: "Study Dashboard: this block has no dashboard id. Run the command “Create study dashboard”.",
+			});
+			return;
+		}
+		this.getDashboard(id);
+		ctx.addChild(new DashboardBlock(el, this, id, sections));
+	}
+
+	/** Returns the dashboard, registering it on first sight (e.g. a note copied from another vault). */
+	getDashboard(id: string): DashboardInfo {
+		let d = this.settings.dashboards[id];
+		if (!d) {
+			d = { id, name: id, subjects: [], lastSubject: "" };
+			this.settings.dashboards[id] = d;
+			void this.saveSettings();
+		}
+		return d;
+	}
+
+	async forgetDashboard(id: string): Promise<void> {
+		delete this.settings.dashboards[id];
+		await this.saveSettings();
+		this.refresh();
+	}
+
+	async ensureSubject(dashId: string, subject: string): Promise<void> {
+		const name = subject.trim();
+		const d = this.getDashboard(dashId);
+		if (!name || d.subjects.some((s) => s.toLowerCase() === name.toLowerCase())) return;
+		d.subjects.push(name);
+		await this.saveSettings();
+		this.refresh();
+	}
+
+	async removeSubject(dashId: string, subject: string): Promise<void> {
+		const d = this.getDashboard(dashId);
+		d.subjects = d.subjects.filter((s) => s !== subject);
+		if (d.lastSubject === subject) d.lastSubject = "";
+		await this.saveSettings();
+		this.refresh();
+	}
+
+	// ---------- sessions ----------
+
+	async startSession(dashId: string, subject: string, note: string): Promise<void> {
+		if (this.store.getRunning(dashId)) {
+			new Notice("A session is already running on this dashboard.");
+			return;
+		}
+		try {
+			const d = this.getDashboard(dashId);
+			await this.ensureSubject(dashId, subject);
+			d.lastSubject = subject.trim();
+			await this.saveSettings();
+			await this.store.start(dashId, subject.trim(), note.trim());
+		} catch (e) {
+			console.error(e);
+			new Notice("Could not start the session: " + (e as Error).message);
+		}
+	}
+
+	async stopSession(s: Session): Promise<void> {
+		const hours = (Date.now() - s.start.getTime()) / 3.6e6;
+		if (hours >= 12) {
+			new Notice("This session has been running a long time. Set when it really ended.");
+			new EditSessionModal(this.app, this, s, { mustSetEnd: true }).open();
+			return;
+		}
+		try {
+			await this.store.stop(s, new Date());
+		} catch (e) {
+			console.error(e);
+			new Notice("Could not stop the session: " + (e as Error).message);
+		}
+	}
+
+	async applyEdit(s: Session, input: EditInput): Promise<boolean> {
+		await this.ensureSubject(s.dashboardId, input.subject);
+		return this.store.edit(s, input);
+	}
+
+	private pickDashboard(run: (d: DashboardInfo) => void): void {
+		const list = Object.values(this.settings.dashboards);
+		if (list.length === 0) {
+			new Notice("No study dashboards yet. Run “Create study dashboard” first.");
+		} else if (list.length === 1) {
+			run(list[0]);
+		} else {
+			new DashboardPicker(this.app, list, run).open();
+		}
+	}
+
+	// ---------- commands ----------
+
+	private createDashboardFlow(): void {
+		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+		const suggested = view?.file ? view.file.basename : "Study Dashboard";
+		new PromptModal(this.app, "Create study dashboard", "Dashboard name", suggested, "Create", (name) => {
+			void this.createDashboard(name);
+		}).open();
+	}
+
+	private async createDashboard(name: string): Promise<void> {
+		try {
+			let id = slugify(name);
+			let n = 2;
+			const base = id;
+			while (this.settings.dashboards[id]) id = `${base}-${n++}`;
+			this.settings.dashboards[id] = { id, name, subjects: [], lastSubject: "" };
+			await this.saveSettings();
+			await this.store.ensureFolder(this.store.folderFor(id));
+
+			const block = blockText("study-dashboard", id) + "\n";
+			const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+			if (view?.file) {
+				if (view.getMode() === "source") view.editor.replaceSelection(block);
+				else await this.app.vault.append(view.file, "\n" + block);
+			} else {
+				const path = await this.freeNotePath(name);
+				const file = await this.app.vault.create(path, block);
+				await this.app.workspace.getLeaf(false).openFile(file);
+			}
+			this.refresh();
+			new Notice(`Study dashboard “${name}” created.`);
+		} catch (e) {
+			console.error(e);
+			new Notice("Could not create the dashboard: " + (e as Error).message);
+		}
+	}
+
+	private async freeNotePath(name: string): Promise<string> {
+		const clean = name.replace(/[\\/:*?"<>|#^[\]]/g, "").trim() || "Study Dashboard";
+		let path = normalizePath(`${clean}.md`);
+		let i = 2;
+		while (this.app.vault.getAbstractFileByPath(path)) path = normalizePath(`${clean} ${i++}.md`);
+		return path;
+	}
+
+	private activeNote(): TFile | null {
+		const f = this.app.workspace.getActiveFile();
+		if (!f || f.extension !== "md") {
+			new Notice("Open the dashboard note first.");
+			return null;
+		}
+		return f;
+	}
+
+	private async convertActiveNote(): Promise<void> {
+		const file = this.activeNote();
+		if (!file) return;
+		let count = 0;
+		await this.app.vault.process(file, (text) => {
+			const r = convertToCustom(text);
+			count = r.count;
+			return r.text;
+		});
+		new Notice(
+			count
+				? "Converted to custom blocks. You can now rearrange them."
+				: "No study-dashboard block found in this note."
+		);
+	}
+
+	private async updateActiveNote(): Promise<void> {
+		const file = this.activeNote();
+		if (!file) return;
+		let added = 0;
+		await this.app.vault.process(file, (text) => {
+			const missing = findMissing(text);
+			if (missing.length === 0) return text;
+			let out = text.replace(/\s*$/, "") + "\n";
+			for (const m of missing) {
+				added += m.missing.length;
+				out += "\n" + customLayout(m.id, m.missing);
+			}
+			return out;
+		});
+		new Notice(
+			added ? `Added ${added} new block${added === 1 ? "" : "s"} at the end of the note.` : "Already up to date."
+		);
+	}
+}

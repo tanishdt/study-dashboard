@@ -1,0 +1,365 @@
+/* Study Dashboard. Uses Obsidian theme variables so it follows light/dark and any theme. */
+
+.sd-root {
+	container-type: inline-size;
+	container-name: sd;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin: 8px 0;
+	width: 100%;
+}
+
+.sd-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 4px 12px;
+}
+.sd-title {
+	font-size: var(--font-ui-larger, 1.3em);
+	font-weight: var(--font-bold);
+}
+.sd-date,
+.sd-muted {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.sd-card {
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m, 8px);
+	padding: 14px 16px;
+	min-width: 0;
+}
+.sd-card-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px 12px;
+	margin-bottom: 10px;
+}
+.sd-card-title {
+	font-weight: var(--font-semibold);
+}
+.sd-head-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+/* ---------- timer ---------- */
+.sd-timer-card {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	text-align: center;
+}
+.sd-timer-card.is-running {
+	border-color: var(--interactive-accent);
+}
+.sd-timer-label {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+.sd-clock {
+	font-size: 2.4rem;
+	font-size: clamp(2rem, 11cqi, 3.6rem);
+	font-weight: var(--font-bold);
+	font-variant-numeric: tabular-nums;
+	line-height: 1.1;
+}
+.sd-clock.is-idle {
+	color: var(--text-faint);
+}
+.sd-timer-note {
+	color: var(--text-muted);
+}
+.sd-fields {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+	width: 100%;
+}
+.sd-select {
+	flex: 1 1 160px;
+	min-width: 0;
+	max-width: 100%;
+}
+.sd-input {
+	flex: 2 1 200px;
+	min-width: 0;
+	width: 100%;
+}
+.sd-fields .sd-input {
+	width: auto;
+}
+.sd-row {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+}
+.sd-btn {
+	min-width: 96px;
+}
+.sd-start {
+	width: 100%;
+	max-width: 320px;
+}
+.sd-warn {
+	color: var(--text-warning, var(--text-error));
+	font-size: var(--font-ui-small);
+}
+
+/* ---------- stat tiles ---------- */
+.sd-tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+	gap: 10px;
+}
+.sd-tile {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.sd-tile-label {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+.sd-tile-value {
+	font-size: 1.5rem;
+	font-weight: var(--font-bold);
+	font-variant-numeric: tabular-nums;
+}
+.sd-tile-sub {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+.sd-tile.is-hot .sd-tile-value {
+	color: var(--interactive-accent);
+}
+
+/* ---------- bar graph ---------- */
+.sd-bars {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 1fr);
+	gap: 4px;
+}
+.sd-col {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.sd-barwrap {
+	height: 120px;
+	display: flex;
+	align-items: flex-end;
+}
+.sd-bar {
+	width: 100%;
+	background: var(--interactive-accent);
+	opacity: 0.55;
+	border-radius: 3px 3px 0 0;
+	min-height: 0;
+}
+.sd-col.is-today .sd-bar {
+	opacity: 1;
+}
+.sd-lbl {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	margin-top: 4px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	line-height: 1.2;
+}
+.sd-lbl-day {
+	color: var(--text-faint);
+}
+.sd-col.is-today .sd-lbl {
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+}
+@container sd (max-width: 440px) {
+	.sd-bars {
+		gap: 2px;
+	}
+	.sd-barwrap {
+		height: 96px;
+	}
+	.sd-col:nth-child(even) .sd-lbl {
+		visibility: hidden;
+	}
+}
+
+/* ---------- subjects ---------- */
+.sd-seg {
+	display: inline-flex;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s, 6px);
+	overflow: hidden;
+}
+.sd-seg button {
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	background: transparent;
+	padding: 2px 10px;
+	height: auto;
+	min-height: 26px;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+.sd-seg button.is-active {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+.sd-subj {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 2px 12px;
+	margin-bottom: 10px;
+}
+.sd-subj:last-child {
+	margin-bottom: 0;
+}
+.sd-subj-name {
+	overflow-wrap: anywhere;
+}
+.sd-subj-time {
+	font-variant-numeric: tabular-nums;
+	font-weight: var(--font-semibold);
+}
+.sd-subj-bar {
+	grid-column: 1 / -1;
+	height: 6px;
+	background: var(--background-modifier-border);
+	border-radius: 3px;
+	overflow: hidden;
+}
+.sd-subj-bar span {
+	display: block;
+	height: 100%;
+	background: var(--interactive-accent);
+	border-radius: 3px;
+}
+
+/* ---------- sessions ---------- */
+.sd-session {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 4px 12px;
+	padding: 10px 0;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+.sd-session:last-child {
+	border-bottom: 0;
+	padding-bottom: 0;
+}
+.sd-session-title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	font-weight: var(--font-semibold);
+}
+.sd-session-meta {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+.sd-session-tags {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-top: 4px;
+}
+.sd-session-note {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	overflow-wrap: anywhere;
+}
+.sd-chip {
+	background: var(--background-modifier-hover);
+	border-radius: 999px;
+	padding: 1px 10px;
+	font-size: var(--font-ui-smaller);
+}
+.sd-badge {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-radius: 999px;
+	padding: 0 8px;
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-normal);
+}
+.sd-badge.is-quiet {
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+}
+.sd-actions {
+	display: flex;
+	align-items: flex-start;
+	gap: 2px;
+}
+.sd-icon-btn {
+	background: transparent;
+	box-shadow: none;
+	border: 0;
+	color: var(--text-muted);
+	padding: 4px 8px;
+	height: auto;
+}
+.sd-icon-btn:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+.sd-link {
+	background: transparent;
+	border: 0;
+	box-shadow: none;
+	padding: 0;
+	height: auto;
+	color: var(--text-accent);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+}
+.sd-empty {
+	color: var(--text-muted);
+	text-align: center;
+	padding: 8px 0;
+}
+
+/* ---------- touch devices: bigger tap targets ---------- */
+body.is-mobile .sd-btn,
+body.is-mobile .sd-select,
+body.is-mobile .sd-fields .sd-input {
+	min-height: 44px;
+}
+body.is-mobile .sd-icon-btn {
+	min-width: 40px;
+	min-height: 40px;
+}
+body.is-mobile .sd-seg button {
+	min-height: 34px;
+}
+
+/* ---------- status bar + modals ---------- */
+.sd-status {
+	color: var(--interactive-accent);
+	font-variant-numeric: tabular-nums;
+}
+.modal .sd-input {
+	width: 100%;
+	margin-bottom: 8px;
+}

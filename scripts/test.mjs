@@ -1,0 +1,255 @@
+// Tests for the pure logic (stats + edit/layout helpers). Run: npm test
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import esbuild from "esbuild";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = mkdtempSync(join(tmpdir(), "sd-test-"));
+
+async function load(name) {
+	const outfile = join(out, name + ".mjs");
+	await esbuild.build({
+		entryPoints: [join(root, "src", name + ".ts")],
+		bundle: true,
+		format: "esm",
+		platform: "node",
+		outfile,
+		logLevel: "silent",
+	});
+	return import(pathToFileURL(outfile).href);
+}
+
+const stats = await load("stats");
+const logic = await load("logic");
+
+let passed = 0;
+const test = (name, fn) => {
+	try {
+		fn();
+		passed++;
+		console.log("ok  - " + name);
+	} catch (e) {
+		console.error("FAIL - " + name + "\n" + e.stack);
+		process.exitCode = 1;
+	}
+};
+
+const D = (y, m, d, h = 0, mi = 0, s = 0) => new Date(y, m - 1, d, h, mi, s);
+const sess = (start, end, subject = "") => ({ start, end, subject, session: 1, note: "" });
+const HOUR = 3600000;
+
+test("stamp round trip is local and exact", () => {
+	const d = D(2026, 12, 9, 18, 30, 15);
+	assert.equal(stats.localStamp(d), "2026-12-09T18:30:15");
+	assert.equal(stats.parseStamp("2026-12-09T18:30:15").getTime(), d.getTime());
+	assert.equal(stats.parseStamp("2026-12-09T18:30").getHours(), 18);
+	assert.equal(stats.parseStamp(""), null);
+	assert.equal(stats.parseStamp(null), null);
+});
+
+test("totals per day group by the start date", () => {
+	const now = D(2026, 12, 9, 20);
+	const totals = stats.totalsByDay(
+		[
+			sess(D(2026, 12, 9, 9), D(2026, 12, 9, 10)),
+			sess(D(2026, 12, 9, 11), D(2026, 12, 9, 12, 30)),
+			sess(D(2026, 12, 8, 23), D(2026, 12, 9, 1)),
+		],
+		now
+	);
+	assert.equal(totals.get("2026-12-09"), 2.5 * HOUR);
+	assert.equal(totals.get("2026-12-08"), 2 * HOUR);
+});
+
+test("a running session counts up to now", () => {
+	const now = D(2026, 12, 9, 10, 30);
+	const totals = stats.totalsByDay([sess(D(2026, 12, 9, 10), null)], now);
+	assert.equal(totals.get("2026-12-09"), 30 * 60000);
+});
+
+test("week starts on Monday or Sunday", () => {
+	const wed = D(2026, 12, 9, 15); // Wednesday
+	assert.equal(stats.dayKey(stats.startOfWeek(wed, 1)), "2026-12-07");
+	assert.equal(stats.dayKey(stats.startOfWeek(wed, 0)), "2026-12-06");
+	const sun = D(2026, 12, 13);
+	assert.equal(stats.dayKey(stats.startOfWeek(sun, 1)), "2026-12-07");
+});
+
+test("sumRange is inclusive and supports open ends", () => {
+	const totals = new Map([
+		["2026-12-01", 1],
+		["2026-12-05", 2],
+		["2026-12-09", 4],
+	]);
+	assert.equal(stats.sumRange(totals, D(2026, 12, 5), null), 6);
+	assert.equal(stats.sumRange(totals, D(2026, 12, 9), D(2026, 12, 9)), 4);
+	assert.equal(stats.sumRange(totals, null, null), 7);
+});
+
+test("streak: continues through today, survives an unfinished today, breaks on gaps", () => {
+	const min = 30 * 60000;
+	const day = (d) => [`2026-12-${String(d).padStart(2, "0")}`, HOUR];
+	const today = D(2026, 12, 9, 12);
+
+	assert.deepEqual(stats.streaks(new Map([day(7), day(8), day(9)]), today, min), { current: 3, best: 3 });
+	// nothing logged yet today: streak from yesterday stays alive
+	assert.deepEqual(stats.streaks(new Map([day(7), day(8)]), today, min), { current: 2, best: 2 });
+	// missed yesterday: streak is over
+	assert.deepEqual(stats.streaks(new Map([day(5), day(6), day(7), day(9)]), today, min), { current: 1, best: 3 });
+	assert.deepEqual(stats.streaks(new Map([day(5), day(6)]), today, min), { current: 0, best: 2 });
+	// below the minimum doesn't count
+	assert.deepEqual(stats.streaks(new Map([["2026-12-09", 10 * 60000]]), today, min), { current: 0, best: 0 });
+	// month boundary
+	const t2 = D(2027, 1, 2, 9);
+	assert.equal(
+		stats.streaks(new Map([["2026-12-31", HOUR], ["2027-01-01", HOUR], ["2027-01-02", HOUR]]), t2, min).current,
+		3
+	);
+});
+
+test("subject breakdown: totals, distinct days, range filter, no-subject bucket", () => {
+	const now = D(2026, 12, 9, 20);
+	const rows = stats.subjectBreakdown(
+		[
+			sess(D(2026, 12, 9, 9), D(2026, 12, 9, 10), "Ethics"),
+			sess(D(2026, 12, 9, 11), D(2026, 12, 9, 12), "Ethics"),
+			sess(D(2026, 12, 8, 9), D(2026, 12, 8, 9, 30), "FRA"),
+			sess(D(2026, 12, 8, 14), D(2026, 12, 8, 15), ""),
+			sess(D(2026, 11, 1, 9), D(2026, 11, 1, 10), "Ethics"),
+		],
+		D(2026, 12, 1),
+		now
+	);
+	assert.deepEqual(
+		rows.map((r) => [r.subject, r.ms / 60000, r.days, r.sessions]),
+		[
+			["Ethics", 120, 1, 2],
+			["No subject", 60, 1, 1],
+			["FRA", 30, 1, 1],
+		]
+	);
+	const allTime = stats.subjectBreakdown([sess(D(2026, 11, 1, 9), D(2026, 11, 1, 10), "Ethics")], null, now);
+	assert.equal(allTime.length, 1);
+});
+
+test("lastNDays has n entries ending today", () => {
+	const days = stats.lastNDays(new Map([["2026-12-09", 5]]), 14, D(2026, 12, 9, 12));
+	assert.equal(days.length, 14);
+	assert.equal(days[13].key, "2026-12-09");
+	assert.equal(days[13].ms, 5);
+	assert.equal(days[0].key, "2026-11-26");
+});
+
+test("formatting", () => {
+	assert.equal(stats.formatDuration(0), "0m");
+	assert.equal(stats.formatDuration(10000), "<1m");
+	assert.equal(stats.formatDuration(45 * 60000), "45m");
+	assert.equal(stats.formatDuration(65 * 60000), "1h 05m");
+	assert.equal(stats.formatClock(3725000), "01:02:05");
+});
+
+test("session numbering restarts each day and fills from the highest number", () => {
+	const existing = [
+		{ start: D(2026, 12, 9, 9), session: 1 },
+		{ start: D(2026, 12, 9, 11), session: 2 },
+		{ start: D(2026, 12, 8, 9), session: 5 },
+	];
+	assert.equal(logic.nextSessionNumber(existing, "2026-12-09"), 3);
+	assert.equal(logic.nextSessionNumber(existing, "2026-12-10"), 1);
+	assert.equal(logic.nextSessionNumber(existing, "2026-12-08"), 6);
+});
+
+test("edit plan: no changes", () => {
+	const s = sess(D(2026, 12, 9, 18, 0, 20), D(2026, 12, 9, 19, 0, 40), "Ethics");
+	s.note = "ch 1";
+	const p = logic.planEdit(s, { date: "2026-12-09", startTime: "18:00", endTime: "19:00", subject: "Ethics", note: "ch 1" });
+	assert.deepEqual(p.changes, []);
+	assert.equal(p.start, s.start); // seconds preserved
+	assert.equal(p.end, s.end);
+});
+
+test("edit plan: time change records old and new", () => {
+	const s = sess(D(2026, 12, 9, 18, 0), D(2026, 12, 9, 19, 0), "Ethics");
+	s.note = "";
+	const p = logic.planEdit(s, { date: "2026-12-09", startTime: "18:15", endTime: "19:30", subject: "Ethics", note: "" });
+	assert.deepEqual(p.changes, ["start: 18:00 → 18:15", "end: 19:00 → 19:30"]);
+	assert.equal(p.dateChanged, false);
+});
+
+test("edit plan: date change, midnight crossing, running session, stopping", () => {
+	const s = sess(D(2026, 12, 9, 22, 0), D(2026, 12, 9, 23, 0), "A");
+	s.note = "";
+	const moved = logic.planEdit(s, { date: "2026-12-08", startTime: "22:00", endTime: "01:00", subject: "A", note: "" });
+	assert.equal(moved.dateChanged, true);
+	assert.equal(stats.dayKey(moved.end), "2026-12-09"); // ends after midnight
+	assert.ok(moved.changes[0].startsWith("date: 2026-12-09 → 2026-12-08"));
+
+	const running = sess(D(2026, 12, 9, 22, 0), null, "A");
+	running.note = "";
+	const stopped = logic.planEdit(running, { date: "2026-12-09", startTime: "22:00", endTime: "23:10", subject: "A", note: "" });
+	assert.deepEqual(stopped.changes, ["end: running → 23:10"]);
+	const back = logic.planEdit(s, { date: "2026-12-09", startTime: "22:00", endTime: "", subject: "A", note: "" });
+	assert.equal(back.end, null);
+});
+
+test("edit plan: subject and note changes", () => {
+	const s = sess(D(2026, 12, 9, 9), D(2026, 12, 9, 10), "");
+	s.note = "old";
+	const p = logic.planEdit(s, { date: "2026-12-09", startTime: "09:00", endTime: "10:00", subject: "FRA", note: "new" });
+	assert.deepEqual(p.changes, ['subject: (empty) → "FRA"', 'note: "old" → "new"']);
+});
+
+test("edit history is appended under one heading", () => {
+	const a = logic.appendHistory("---\nx: 1\n---\n\n", "- one");
+	assert.ok(a.endsWith("## Edit history\n\n- one\n"));
+	const b = logic.appendHistory(a, "- two");
+	assert.equal(b.split("## Edit history").length, 2);
+	assert.ok(b.endsWith("- one\n- two\n"));
+});
+
+test("session note frontmatter is valid and quotes user text", () => {
+	const text = logic.buildContent({
+		dashboardId: "cfa",
+		session: 2,
+		start: D(2026, 12, 9, 18, 0),
+		end: null,
+		subject: 'Ethics: "Part" 1',
+		note: "line # with: colon",
+		edited: false,
+	});
+	assert.ok(text.startsWith("---\ndashboard: \"cfa\"\nsession: 2\ndate: 2026-12-09\n"));
+	assert.ok(text.includes('subject: "Ethics: \\"Part\\" 1"'));
+	assert.ok(text.includes('end: ""'));
+	assert.ok(text.includes('start: "2026-12-09T18:00:00"'));
+});
+
+test("convert to custom blocks and add missing ones later", () => {
+	const note = "# Dash\n\n```study-dashboard\nid: cfa\n```\n\nafter";
+	const conv = logic.convertToCustom(note);
+	assert.equal(conv.count, 1);
+	assert.ok(!conv.text.includes("study-dashboard"));
+	for (const k of ["timer", "stats", "graph", "subjects", "sessions"]) {
+		assert.ok(conv.text.includes("```study-" + k + "\nid: cfa\n```"), k);
+	}
+	assert.ok(conv.text.endsWith("after"));
+	assert.deepEqual(logic.findMissing(conv.text), []);
+
+	// simulate an older custom layout that lacks the graph block
+	const old = conv.text.replace(/## Last 14 days\n\n```study-graph\nid: cfa\n```\n/, "");
+	assert.deepEqual(logic.findMissing(old), [{ id: "cfa", missing: ["graph"] }]);
+	// untouched when no id
+	assert.equal(logic.convertToCustom("```study-dashboard\n```").count, 0);
+});
+
+test("ids and slugs", () => {
+	assert.equal(logic.parseId("id: cfa-l1\n"), "cfa-l1");
+	assert.equal(logic.parseId('ID: "ca_final"'), "ca_final");
+	assert.equal(logic.parseId("nothing"), null);
+	assert.equal(logic.slugify("CA Finals 2027!"), "ca-finals-2027");
+	assert.equal(logic.slugify("???"), "study");
+});
+
+console.log(`\n${passed} passed`);
