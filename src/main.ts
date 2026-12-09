@@ -11,6 +11,7 @@ import {
 	ALL_SECTIONS,
 	CURRENT_DATA_VERSION,
 	DEFAULT_SETTINGS,
+	DashboardFilter,
 	DashboardInfo,
 	PluginSettings,
 	Section,
@@ -37,6 +38,7 @@ export default class StudyDashboardPlugin extends Plugin {
 	private listeners = new Set<() => void>();
 	private statusEl: HTMLElement | null = null;
 	private indexedOnce = false;
+	private filters: Record<string, DashboardFilter> = {};
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -137,6 +139,17 @@ export default class StudyDashboardPlugin extends Plugin {
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+	}
+
+	// ---------- click-to-filter (shared by every block of a dashboard) ----------
+
+	getFilter(id: string): DashboardFilter {
+		return this.filters[id] ?? { day: null, subject: null };
+	}
+
+	setFilter(id: string, patch: Partial<DashboardFilter>): void {
+		this.filters[id] = { ...this.getFilter(id), ...patch };
+		this.refresh();
 	}
 
 	// ---------- refresh plumbing ----------

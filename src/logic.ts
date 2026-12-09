@@ -102,8 +102,9 @@ export function nextSessionNumber(sessions: { start: Date; session: number }[], 
 const CUSTOM_TITLES: Record<Section, string> = {
 	timer: "Timer",
 	stats: "Overview",
-	graph: "Last 14 days",
+	graph: "Study time",
 	subjects: "Subjects",
+	heatmap: "Activity",
 	sessions: "Sessions",
 };
 
@@ -135,7 +136,7 @@ export function convertToCustom(text: string): { text: string; count: number } {
 /** For custom layouts: which standard blocks are missing for each dashboard id. */
 export function findMissing(text: string): { id: string; missing: Section[] }[] {
 	const present = new Map<string, Set<Section>>();
-	const re = /```study-(timer|stats|graph|subjects|sessions)[ \t]*\n([\s\S]*?)```/g;
+	const re = /```study-(timer|stats|graph|subjects|heatmap|sessions)[ \t]*\n([\s\S]*?)```/g;
 	let m: RegExpExecArray | null;
 	while ((m = re.exec(text)) !== null) {
 		const id = parseId(m[2]);

@@ -231,14 +231,14 @@ test("convert to custom blocks and add missing ones later", () => {
 	const conv = logic.convertToCustom(note);
 	assert.equal(conv.count, 1);
 	assert.ok(!conv.text.includes("study-dashboard"));
-	for (const k of ["timer", "stats", "graph", "subjects", "sessions"]) {
+	for (const k of ["timer", "stats", "graph", "subjects", "heatmap", "sessions"]) {
 		assert.ok(conv.text.includes("```study-" + k + "\nid: cfa\n```"), k);
 	}
 	assert.ok(conv.text.endsWith("after"));
 	assert.deepEqual(logic.findMissing(conv.text), []);
 
 	// simulate an older custom layout that lacks the graph block
-	const old = conv.text.replace(/## Last 14 days\n\n```study-graph\nid: cfa\n```\n/, "");
+	const old = conv.text.replace(/## Study time\n\n```study-graph\nid: cfa\n```\n/, "");
 	assert.deepEqual(logic.findMissing(old), [{ id: "cfa", missing: ["graph"] }]);
 	// untouched when no id
 	assert.equal(logic.convertToCustom("```study-dashboard\n```").count, 0);
@@ -250,6 +250,72 @@ test("ids and slugs", () => {
 	assert.equal(logic.parseId("nothing"), null);
 	assert.equal(logic.slugify("CA Finals 2027!"), "ca-finals-2027");
 	assert.equal(logic.slugify("???"), "study");
+});
+
+
+test("subject colors are stable, case-insensitive and empty means none", () => {
+	assert.equal(stats.subjectHue(""), null);
+	assert.equal(stats.subjectHue("  "), null);
+	assert.equal(stats.subjectHue("Ethics"), stats.subjectHue("ethics"));
+	assert.equal(stats.subjectColor("Ethics"), stats.subjectColor("ETHICS"));
+	assert.match(stats.subjectColor("FRA"), /^hsl\(\d+ 68% 56%\)$/);
+	assert.equal(stats.subjectColor(""), "var(--text-faint)");
+	assert.equal(stats.labelColor("No subject"), "var(--text-faint)");
+});
+
+test("per-day per-subject totals", () => {
+	const now = D(2026, 12, 9, 20);
+	const m = stats.daySubjectMs(
+		[
+			sess(D(2026, 12, 9, 9), D(2026, 12, 9, 10), "Ethics"),
+			sess(D(2026, 12, 9, 11), D(2026, 12, 9, 11, 30), "Ethics"),
+			sess(D(2026, 12, 9, 12), D(2026, 12, 9, 13), ""),
+		],
+		now
+	);
+	const day = m.get("2026-12-09");
+	assert.equal(day.get("Ethics"), 1.5 * HOUR);
+	assert.equal(day.get("No subject"), HOUR);
+});
+
+test("week and month comparisons use the same stretch of the previous period", () => {
+	const wed = D(2026, 12, 9, 12); // Monday-start week => Mon, Tue, Wed elapsed
+	const totals = new Map([
+		["2026-12-07", HOUR],
+		["2026-12-08", HOUR],
+		["2026-12-09", HOUR],
+		["2026-11-30", 2 * HOUR],
+		["2026-12-01", HOUR],
+		["2026-12-02", HOUR],
+		["2026-12-03", 5 * HOUR], // later in the previous week: must not count
+	]);
+	const w = stats.weekToDate(totals, wed, 1);
+	assert.equal(w.cur, 3 * HOUR);
+	assert.equal(w.prev, 4 * HOUR);
+	assert.equal(stats.pctChange(w.cur, w.prev), -25);
+
+	// 31 March compared with all of February (28 days in 2026)
+	const mar31 = D(2026, 3, 31, 12);
+	const mt = new Map([
+		["2026-02-28", HOUR],
+		["2026-03-01", HOUR],
+		["2026-03-31", 2 * HOUR],
+	]);
+	const m = stats.monthToDate(mt, mar31);
+	assert.equal(m.cur, 3 * HOUR);
+	assert.equal(m.prev, HOUR);
+	assert.equal(stats.pctChange(m.cur, m.prev), 200);
+	assert.equal(stats.pctChange(5, 0), null);
+});
+
+test("heatmap levels follow the daily goal", () => {
+	const goal = 2 * HOUR;
+	assert.equal(stats.heatLevel(0, goal), 0);
+	assert.equal(stats.heatLevel(10 * 60000, goal), 1);
+	assert.equal(stats.heatLevel(45 * 60000, goal), 2);
+	assert.equal(stats.heatLevel(90 * 60000, goal), 3);
+	assert.equal(stats.heatLevel(2 * HOUR, goal), 4);
+	assert.equal(stats.heatLevel(5 * HOUR, goal), 4);
 });
 
 console.log(`\n${passed} passed`);

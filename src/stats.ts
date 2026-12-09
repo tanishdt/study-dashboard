@@ -148,3 +148,77 @@ export function formatClock(ms: number): string {
 	const s = total % 60;
 	return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
+
+// ---------- colors, comparisons, heatmap ----------
+
+const HUES = [217, 262, 340, 25, 142, 188, 48, 290, 8, 165];
+
+/** Stable hue for a subject (case-insensitive). null = no subject. */
+export function subjectHue(name: string): number | null {
+	const n = name.trim().toLowerCase();
+	if (!n) return null;
+	let h = 0;
+	for (let i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) >>> 0;
+	return HUES[h % HUES.length];
+}
+
+export function subjectColor(name: string): string {
+	const h = subjectHue(name);
+	return h === null ? "var(--text-faint)" : `hsl(${h} 68% 56%)`;
+}
+
+/** Color for a display label, where NO_SUBJECT means "no subject". */
+export function labelColor(label: string): string {
+	return label === NO_SUBJECT ? subjectColor("") : subjectColor(label);
+}
+
+/** day -> (subject label -> ms) */
+export function daySubjectMs(sessions: S[], now: Date): Map<string, Map<string, number>> {
+	const out = new Map<string, Map<string, number>>();
+	for (const s of sessions) {
+		const k = dayKey(s.start);
+		const name = s.subject.trim() || NO_SUBJECT;
+		const m = out.get(k) ?? new Map<string, number>();
+		m.set(name, (m.get(name) ?? 0) + sessionMs(s, now));
+		out.set(k, m);
+	}
+	return out;
+}
+
+/** This week so far versus the same stretch of last week. */
+export function weekToDate(
+	totals: Map<string, number>,
+	now: Date,
+	weekStart: 0 | 1
+): { cur: number; prev: number } {
+	const ws = startOfWeek(now, weekStart);
+	const elapsed = ordinal(dayKey(now)) - ordinal(dayKey(ws)) + 1;
+	const prevFrom = addDays(ws, -7);
+	const prevTo = addDays(prevFrom, elapsed - 1);
+	return { cur: sumRange(totals, ws, now), prev: sumRange(totals, prevFrom, prevTo) };
+}
+
+/** This month so far versus the same stretch of last month. */
+export function monthToDate(totals: Map<string, number>, now: Date): { cur: number; prev: number } {
+	const first = new Date(now.getFullYear(), now.getMonth(), 1);
+	const prevFirst = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+	const prevDays = new Date(now.getFullYear(), now.getMonth(), 0).getDate();
+	const prevTo = new Date(now.getFullYear(), now.getMonth() - 1, Math.min(now.getDate(), prevDays));
+	return { cur: sumRange(totals, first, now), prev: sumRange(totals, prevFirst, prevTo) };
+}
+
+/** Percent change, or null when there is nothing to compare with. */
+export function pctChange(cur: number, prev: number): number | null {
+	if (prev <= 0) return null;
+	return Math.round(((cur - prev) / prev) * 100);
+}
+
+/** 0 = nothing, 1..4 = share of the daily goal reached. */
+export function heatLevel(ms: number, goalMs: number): 0 | 1 | 2 | 3 | 4 {
+	if (ms <= 0) return 0;
+	const r = ms / Math.max(1, goalMs);
+	if (r < 0.25) return 1;
+	if (r < 0.5) return 2;
+	if (r < 1) return 3;
+	return 4;
+}

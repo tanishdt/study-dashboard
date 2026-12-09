@@ -40,6 +40,20 @@ export class StudySettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName("Daily goal")
+			.setDesc("Minutes you aim to study per day. Drives the goal ring, the goal line on the graph and the activity heatmap. Set 0 to turn it off.")
+			.addText((t) => {
+				t.inputEl.type = "number";
+				t.inputEl.min = "0";
+				t.setValue(String(settings.dailyGoalMinutes)).onChange(async (v) => {
+					const n = Math.max(0, Math.round(Number(v)) || 0);
+					settings.dailyGoalMinutes = n;
+					await this.plugin.saveSettings();
+					this.plugin.refresh();
+				});
+			});
+
+		new Setting(containerEl)
 			.setName("Streak minimum")
 			.setDesc("Minutes you need to study in a day for it to count towards your streak.")
 			.addText((t) => {
