@@ -80,7 +80,7 @@ id: cfa
 
 1. Put this folder in a GitHub repository. Set `author` (and optionally `authorUrl`) in `manifest.json`.
 2. Update `version` in `manifest.json` and `package.json`, and add the version to `versions.json`.
-3. Tag the commit with exactly the version number (for example `0.1.0`) and push the tag. The included workflow builds and attaches `main.js`, `manifest.json` and `styles.css` to a GitHub release.
+3. Tag the commit with exactly the version number (for example `1.0.0`) and push the tag. The included workflow builds and attaches `main.js`, `manifest.json` and `styles.css` to a GitHub release.
 4. First time only: submit a pull request adding the plugin to `community-plugins.json` in `obsidianmd/obsidian-releases`. After approval, every new GitHub release shows up as an update in users' Obsidian.
 
 ## Development
