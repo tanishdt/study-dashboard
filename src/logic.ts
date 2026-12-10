@@ -1,4 +1,4 @@
-import type { Section, Session } from "./types";
+import type { Layout, Section, Session } from "./types";
 import { ALL_SECTIONS } from "./types";
 import { dayKey, localStamp, timeKey } from "./stats";
 
@@ -106,6 +106,7 @@ const CUSTOM_TITLES: Record<Section, string> = {
 	subjects: "Subjects",
 	heatmap: "Activity",
 	sessions: "Sessions",
+	data: "Data",
 };
 
 export function blockText(kind: string, id: string): string {
@@ -136,7 +137,7 @@ export function convertToCustom(text: string): { text: string; count: number } {
 /** For custom layouts: which standard blocks are missing for each dashboard id. */
 export function findMissing(text: string): { id: string; missing: Section[] }[] {
 	const present = new Map<string, Set<Section>>();
-	const re = /```study-(timer|stats|graph|subjects|heatmap|sessions)[ \t]*\n([\s\S]*?)```/g;
+	const re = /```study-(timer|stats|graph|subjects|heatmap|sessions|data)[ \t]*\n([\s\S]*?)```/g;
 	let m: RegExpExecArray | null;
 	while ((m = re.exec(text)) !== null) {
 		const id = parseId(m[2]);
@@ -160,4 +161,102 @@ export function slugify(name: string): string {
 		.replace(/[^a-z0-9]+/g, "-")
 		.replace(/^-+|-+$/g, "");
 	return s || "study";
+}
+
+// ---- dashboard layout (rearranging the all-in-one dashboard) ----
+
+export const DEFAULT_HALF: Section[] = ["graph", "subjects"];
+
+const uniq = (a: Section[]): Section[] => [...new Set(a)];
+
+/**
+ * Turns a saved (possibly old or partial) layout into a complete one.
+ * Unknown sections are dropped. Sections added by a newer plugin version are
+ * slotted in after the section that precedes them by default, so updates still
+ * show up in a customized dashboard.
+ */
+export function resolveLayout(saved?: Partial<Layout>): Layout {
+	const known = new Set<Section>(ALL_SECTIONS);
+	const order = uniq((saved?.order ?? []).filter((s) => known.has(s)));
+	const added = ALL_SECTIONS.filter((s) => !order.includes(s));
+	for (const s of added) {
+		const idx = ALL_SECTIONS.indexOf(s);
+		const prev = idx > 0 ? ALL_SECTIONS[idx - 1] : null;
+		const pos = prev ? order.indexOf(prev) : -1;
+		if (prev && pos === -1) order.push(s);
+		else order.splice(pos + 1, 0, s);
+	}
+	const hidden = uniq((saved?.hidden ?? []).filter((s) => known.has(s)));
+	const half = saved?.half ? uniq(saved.half.filter((s) => known.has(s))) : [...DEFAULT_HALF];
+	if (saved?.half) {
+		for (const s of added) if (DEFAULT_HALF.includes(s) && !half.includes(s)) half.push(s);
+	}
+	return { order, hidden, half };
+}
+
+/** Move one step up or down, jumping over hidden sections. */
+export function moveSection(l: Layout, s: Section, delta: -1 | 1): Layout {
+	const order = [...l.order];
+	const i = order.indexOf(s);
+	if (i < 0) return l;
+	let j = i + delta;
+	while (j >= 0 && j < order.length && l.hidden.includes(order[j])) j += delta;
+	if (j < 0 || j >= order.length) return l;
+	[order[i], order[j]] = [order[j], order[i]];
+	return { ...l, order };
+}
+
+/** Drag and drop: `from` takes the place of `target`. */
+export function moveTo(l: Layout, from: Section, target: Section): Layout {
+	const order = [...l.order];
+	const fromIdx = order.indexOf(from);
+	const toIdx = order.indexOf(target);
+	if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return l;
+	order.splice(fromIdx, 1);
+	order.splice(toIdx, 0, from);
+	return { ...l, order };
+}
+
+const toggle = (list: Section[], s: Section): Section[] =>
+	list.includes(s) ? list.filter((x) => x !== s) : [...list, s];
+
+export function toggleHidden(l: Layout, s: Section): Layout {
+	return { ...l, hidden: toggle(l.hidden, s) };
+}
+
+export function toggleHalf(l: Layout, s: Section): Layout {
+	return { ...l, half: toggle(l.half, s) };
+}
+
+// ---- CSV export ----
+
+const csvCell = (v: string | number): string => {
+	const s = String(v);
+	return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+export const CSV_HEADER = ["date", "session", "start", "end", "duration_min", "subject", "note", "edited"];
+
+/** Every session as CSV (oldest first when the caller sorts that way). */
+export function sessionsToCsv(
+	sessions: Pick<Session, "start" | "end" | "session" | "subject" | "note" | "edited">[]
+): string {
+	const lines = [CSV_HEADER.join(",")];
+	for (const s of sessions) {
+		lines.push(
+			[
+				dayKey(s.start),
+				s.session,
+				localStamp(s.start),
+				s.end ? localStamp(s.end) : "",
+				s.end ? minutesBetween(s.start, s.end) : "",
+				s.subject,
+				s.note,
+				s.edited ? "true" : "false",
+			]
+				.map(csvCell)
+				.join(",")
+		);
+	}
+	return lines.join("\n") + "\n";
 }

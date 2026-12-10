@@ -28,6 +28,12 @@
 └──────────────────────────────────────────────────────────────┘
 ```
 
+## Screenshots
+
+![Dashboard overview: header with goal ring, stat tiles, study-time graph and by-subject bars](docs/screenshot-overview.png)
+
+![Study-time graph, subject breakdown, activity heatmap and session list](docs/screenshot-sessions.png)
+
 ---
 
 ## Contents
@@ -36,20 +42,22 @@
 2. [Installing](#installing)
 3. [What each part of the dashboard does](#what-each-part-of-the-dashboard-does)
 4. [Logging your study time](#logging-your-study-time)
-5. [Subjects](#subjects)
-6. [Editing and deleting sessions](#editing-and-deleting-sessions)
-7. [Clicking to filter](#clicking-to-filter)
-8. [Using several dashboards](#using-several-dashboards)
-9. [Settings](#settings)
-10. [Commands](#commands)
-11. [Build your own layout](#build-your-own-layout)
-12. [Where your data lives](#where-your-data-lives)
-13. [Updates](#updates)
-14. [Phone and tablet tips](#phone-and-tablet-tips)
-15. [FAQ and troubleshooting](#faq-and-troubleshooting)
-16. [Privacy](#privacy)
-17. [Roadmap](#roadmap)
-18. [Development and releasing](#development-and-releasing)
+5. [Subjects](#subjects) (type to search)
+6. [Width on big screens](#width-on-big-screens)
+7. [View all data](#view-all-data)
+8. [Editing and deleting sessions](#editing-and-deleting-sessions)
+9. [Clicking to filter](#clicking-to-filter)
+10. [Using several dashboards](#using-several-dashboards)
+11. [Settings](#settings)
+12. [Commands](#commands)
+13. [Build your own layout](#build-your-own-layout)
+14. [Where your data lives](#where-your-data-lives)
+15. [Updates](#updates)
+16. [Phone and tablet tips](#phone-and-tablet-tips)
+17. [FAQ and troubleshooting](#faq-and-troubleshooting)
+18. [Privacy](#privacy)
+19. [Roadmap](#roadmap)
+20. [Development and releasing](#development-and-releasing)
 
 ---
 
@@ -92,10 +100,11 @@ The plugin works on Obsidian 1.4.0 or newer, on desktop and mobile.
 
 ### Header card: goal ring, greeting, timer and play button
 
-- The **ring** shows how close you are to today's study goal. It turns green when you reach it.
+- The **ring** (top left) shows **today's studied time as a percentage of your daily goal**. With a goal of 2 hours, 1 hour studied reads 50%, and 2 hours or more reads 100% and turns green. It only counts today, so it starts again at 0% every morning (a session counts for the day it started). It shows 0% when nothing is logged yet today, even if you studied a lot yesterday. Hover it to see the exact time, for example "1h 05m of 2h studied today".
+- **Click the ring** (or the *Goal 2h/day · change* link next to it) to set the goal for this dashboard, in minutes. `0` turns the goal and the ring off. Each dashboard has its own goal, so CFA can aim for 3 hours while a lighter course aims for 1.
 - The line under the dashboard name tells you where you stand: how much is left to reach your goal, that you reached it, that you are currently studying, or a nudge to keep your streak going.
 - The **clock** and the round **play/stop button** sit at the top right. The clock shows the session number (Session 1, 2, 3...) and counts up live while you study. A red dot pulses while a session is running, and the card turns green.
-- Below them: when idle, the **subject dropdown** (with a colored dot) and an optional **note** field. While running, you see the subject, the note, and an **Edit start time** link.
+- Below them: when idle, the **subject box** (with a colored dot) and an optional **note** field. Click the subject box and type to search your subjects, use the arrow keys and Enter (or tap) to pick one. If what you typed is new, choose *Add “your text”* and it is saved to your list when you start the session. While running, you see the subject, the note, and an **Edit start time** link.
 
 ### Stat tiles
 
@@ -104,7 +113,7 @@ The plugin works on Obsidian 1.4.0 or newer, on desktop and mobile.
 | **Today** | Time studied today and how many sessions. |
 | **This week** | Time since the start of the week, with a ▲/▼ percentage compared with the *same stretch* of last week (so Wednesday is compared with last Wednesday, not with a full week). |
 | **This month** | Month to date, compared in the same way with last month. |
-| **Streak** | Consecutive days you reached the minimum, plus your best streak ever. The streak does not break just because you have not studied *yet* today. |
+| **Streak** | Consecutive days you reached the daily minimum, plus your best streak ever. The streak does not break just because you have not studied *yet* today. Press the small pencil on this tile to change the minimum for this dashboard. |
 
 ### Study time graph
 
@@ -153,11 +162,23 @@ The plugin works on Obsidian 1.4.0 or newer, on desktop and mobile.
 
 ---
 
+## Width on big screens
+
+On a wide monitor the dashboard uses **75%** of the window and sits in the middle, so it is not stretched edge to edge. Use the small **slider at the top left** of the dashboard (50% to 100%) to make it narrower or wider. It is saved per dashboard, and the default for new dashboards is in the settings. On phones and narrow panes the slider is hidden and the full width is used. This applies to the all-in-one `study-dashboard` block.
+
+---
+
+## View all data
+
+The **Data** card at the bottom has a **View all data** button. It opens a table of every session you have logged: date, session number, start, end, duration, subject and note, plus totals. Search it, click a column heading to sort, click a row to open that session's note, **Copy CSV** to paste into a spreadsheet, or **Save CSV to vault** to write `<sessions folder>/<dashboard id>-export.csv`.
+
+---
+
 ## Subjects
 
-Subjects work like tags. Each one has its own color, used everywhere: the dropdown dot, the graph, the subject bars, the session cards.
+Subjects work like tags. Each one has its own color, used everywhere: the subject box dot, the graph, the subject bars, the session cards.
 
-- **Add one:** choose **＋ New subject…** at the bottom of the dropdown and type a name. It is also added automatically if you type a new subject when editing a session.
+- **Add one:** type a new name in the subject box and start the session. It is added to your list automatically. The same happens when you type a new subject while editing a session.
 - **Remove one:** press the gear icon in the *By subject* card and use the bin next to it.
 - Removing a subject only removes it from the dropdown. Past sessions keep their subject, and the stats still count them.
 - Names are matched ignoring upper/lower case, so *Ethics* and *ethics* are the same subject and get the same color.
@@ -229,8 +250,9 @@ Open **Settings → Community plugins → Study Dashboard**.
 | --- | --- | --- |
 | **Sessions folder** | Where session notes are stored. Each dashboard gets a subfolder. Changing it does not move existing notes. | `Study Logs` |
 | **Week starts on** | Monday or Sunday. Affects "This week", comparisons and the heatmap columns. | Monday |
-| **Daily goal** | Minutes you want to study per day. Drives the ring, the goal line and the heatmap shading. `0` turns the goal off. | 120 |
-| **Streak minimum** | Minutes you need in a day for it to count towards your streak. | 30 |
+| **Daily goal (default)** | Minutes you want to study per day. Drives the ring, the goal line and the heatmap shading. `0` turns the goal off. Each dashboard can set its own by clicking the ring. | 120 |
+| **Dashboard width (default)** | How much of the window the dashboard uses on wide screens (50 to 100%). Each dashboard also has its own slider at the top. Narrow windows and phones always use the full width. | 75% |
+| **Streak minimum (default)** | Minutes you need in a day for it to count towards your streak. Every dashboard starts with this value, and each one can override it with the pencil on its Streak tile (for example 30 minutes for studying, 4 hours for work). | 30 |
 
 The same page lists your dashboards, with buttons to manage subjects or forget a dashboard.
 
@@ -271,6 +293,7 @@ If you want full control of the layout, run **Convert dashboard to custom blocks
 | `study-subjects` | The by-subject breakdown |
 | `study-heatmap` | The activity heatmap |
 | `study-sessions` | The session list |
+| `study-data` | The "View all data" card |
 
 Each block just needs the dashboard id:
 
@@ -371,7 +394,7 @@ The plugin looks in the **Sessions folder** from settings. Point the setting at 
 This can happen if you start at the same moment on two devices before they sync. Stop or delete one of them.
 
 **The week or streak numbers look off by a day.**
-Check **Week starts on** in settings. Remember that a session counts for the day it *started*, and that the streak needs at least the **Streak minimum** minutes in a day.
+Check **Week starts on** in settings. Remember that a session counts for the day it *started*, and that the streak needs at least the streak minimum in a day. You can see it on the Streak tile ("... /day to count") and change it with the pencil.
 
 **Can I log time I forgot about?**
 Yes: start a session, then press the pencil and set the real date and start/end times. Or create a note by hand using the format above.

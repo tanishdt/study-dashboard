@@ -13,6 +13,7 @@ import {
 	DEFAULT_SETTINGS,
 	DashboardFilter,
 	DashboardInfo,
+	Layout,
 	PluginSettings,
 	Section,
 	Session,
@@ -29,6 +30,7 @@ import {
 	customLayout,
 	findMissing,
 	parseId,
+	resolveLayout,
 	slugify,
 } from "./logic";
 
@@ -52,7 +54,7 @@ export default class StudyDashboardPlugin extends Plugin {
 
 		// Option A: one block that draws the whole dashboard (updates with the plugin).
 		this.registerMarkdownCodeBlockProcessor("study-dashboard", (src, el, ctx) =>
-			this.mount(src, el, ctx, ALL_SECTIONS)
+			this.mount(src, el, ctx, ALL_SECTIONS, true)
 		);
 		// Option B: separate blocks for people who want their own layout.
 		for (const sec of ALL_SECTIONS) {
@@ -141,6 +143,24 @@ export default class StudyDashboardPlugin extends Plugin {
 		await this.saveData(this.settings);
 	}
 
+	// ---------- layout of the all-in-one dashboard ----------
+
+	getLayout(dashId: string): Layout {
+		return resolveLayout(this.getDashboard(dashId).layout);
+	}
+
+	async updateLayout(dashId: string, fn: (l: Layout) => Layout): Promise<void> {
+		this.getDashboard(dashId).layout = fn(this.getLayout(dashId));
+		await this.saveSettings();
+		this.refresh();
+	}
+
+	async resetLayout(dashId: string): Promise<void> {
+		delete this.getDashboard(dashId).layout;
+		await this.saveSettings();
+		this.refresh();
+	}
+
 	// ---------- click-to-filter (shared by every block of a dashboard) ----------
 
 	getFilter(id: string): DashboardFilter {
@@ -185,7 +205,8 @@ export default class StudyDashboardPlugin extends Plugin {
 		src: string,
 		el: HTMLElement,
 		ctx: MarkdownPostProcessorContext,
-		sections: Section[]
+		sections: Section[],
+		full = false
 	): void {
 		const id = parseId(src);
 		if (!id) {
@@ -196,7 +217,7 @@ export default class StudyDashboardPlugin extends Plugin {
 			return;
 		}
 		this.getDashboard(id);
-		ctx.addChild(new DashboardBlock(el, this, id, sections));
+		ctx.addChild(new DashboardBlock(el, this, id, sections, full));
 	}
 
 	/** Returns the dashboard, registering it on first sight (e.g. a note copied from another vault). */
@@ -221,6 +242,48 @@ export default class StudyDashboardPlugin extends Plugin {
 		const d = this.getDashboard(dashId);
 		if (!name || d.subjects.some((s) => s.toLowerCase() === name.toLowerCase())) return;
 		d.subjects.push(name);
+		await this.saveSettings();
+		this.refresh();
+	}
+
+	/** Streak threshold for one dashboard: its own value, or the global default. */
+	streakMinutes(dashId: string): number {
+		return this.settings.dashboards[dashId]?.streakMinMinutes ?? this.settings.streakMinMinutes;
+	}
+
+	async setStreakMinutes(dashId: string, minutes: number): Promise<void> {
+		if (!Number.isFinite(minutes) || minutes < 1) {
+			new Notice("Enter a whole number of minutes, 1 or more.");
+			return;
+		}
+		this.getDashboard(dashId).streakMinMinutes = Math.round(minutes);
+		await this.saveSettings();
+		this.refresh();
+	}
+
+	/** Daily goal for one dashboard: its own value, or the global default. */
+	goalMinutes(dashId: string): number {
+		return this.settings.dashboards[dashId]?.dailyGoalMinutes ?? this.settings.dailyGoalMinutes;
+	}
+
+	async setGoalMinutes(dashId: string, minutes: number): Promise<void> {
+		if (!Number.isFinite(minutes) || minutes < 0) {
+			new Notice("Enter a whole number of minutes (0 turns the goal off).");
+			return;
+		}
+		this.getDashboard(dashId).dailyGoalMinutes = Math.round(minutes);
+		await this.saveSettings();
+		this.refresh();
+	}
+
+	/** How much of the window the dashboard uses on wide screens. */
+	widthPct(dashId: string): number {
+		const v = this.settings.dashboards[dashId]?.widthPct ?? this.settings.dashboardWidthPct;
+		return Math.min(100, Math.max(50, Math.round(v)));
+	}
+
+	async setWidthPct(dashId: string, pct: number): Promise<void> {
+		this.getDashboard(dashId).widthPct = Math.min(100, Math.max(50, Math.round(pct)));
 		await this.saveSettings();
 		this.refresh();
 	}

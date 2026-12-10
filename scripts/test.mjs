@@ -231,7 +231,7 @@ test("convert to custom blocks and add missing ones later", () => {
 	const conv = logic.convertToCustom(note);
 	assert.equal(conv.count, 1);
 	assert.ok(!conv.text.includes("study-dashboard"));
-	for (const k of ["timer", "stats", "graph", "subjects", "heatmap", "sessions"]) {
+	for (const k of ["timer", "stats", "graph", "subjects", "heatmap", "sessions", "data"]) {
 		assert.ok(conv.text.includes("```study-" + k + "\nid: cfa\n```"), k);
 	}
 	assert.ok(conv.text.endsWith("after"));
@@ -316,6 +316,60 @@ test("heatmap levels follow the daily goal", () => {
 	assert.equal(stats.heatLevel(90 * 60000, goal), 3);
 	assert.equal(stats.heatLevel(2 * HOUR, goal), 4);
 	assert.equal(stats.heatLevel(5 * HOUR, goal), 4);
+});
+
+
+test("layout: defaults, old layouts get new sections in a sensible place, unknown ones dropped", () => {
+	const d = logic.resolveLayout(undefined);
+	assert.deepEqual(d.order, ["timer", "stats", "graph", "subjects", "heatmap", "sessions", "data"]);
+	assert.deepEqual(d.hidden, []);
+	assert.deepEqual(d.half, ["graph", "subjects"]);
+
+	// a layout saved before the heatmap existed, with a junk entry
+	const old = logic.resolveLayout({
+		order: ["sessions", "timer", "stats", "graph", "subjects", "bogus"],
+		hidden: ["bogus", "stats"],
+		half: ["graph"],
+	});
+	assert.deepEqual(old.order, ["sessions", "data", "timer", "stats", "graph", "subjects", "heatmap"]);
+	assert.deepEqual(old.hidden, ["stats"]);
+	assert.deepEqual(old.half, ["graph"]); // user's own choice kept
+});
+
+test("layout: move up/down skips hidden sections, drag moves to the target slot", () => {
+	const base = logic.resolveLayout(undefined);
+	const l = { ...base, hidden: ["graph"] };
+	assert.deepEqual(logic.moveSection(l, "stats", 1).order, ["timer", "subjects", "graph", "stats", "heatmap", "sessions", "data"]);
+	assert.equal(logic.moveSection(base, "timer", -1), base); // already first
+	assert.equal(logic.moveSection(base, "data", 1), base); // already last
+	assert.deepEqual(logic.moveTo(base, "timer", "graph").order, ["stats", "graph", "timer", "subjects", "heatmap", "sessions", "data"]);
+	assert.deepEqual(logic.moveTo(base, "sessions", "stats").order, ["timer", "sessions", "stats", "graph", "subjects", "heatmap", "data"]);
+});
+
+test("layout: hide and half-width toggles", () => {
+	let l = logic.resolveLayout(undefined);
+	l = logic.toggleHidden(l, "heatmap");
+	assert.deepEqual(l.hidden, ["heatmap"]);
+	l = logic.toggleHidden(l, "heatmap");
+	assert.deepEqual(l.hidden, []);
+	l = logic.toggleHalf(l, "heatmap");
+	assert.ok(l.half.includes("heatmap"));
+	l = logic.toggleHalf(l, "graph");
+	assert.ok(!l.half.includes("graph"));
+});
+
+test("CSV export quotes commas, quotes and newlines; running sessions have no end", () => {
+	const mk = (o) => ({ session: 1, start: new Date(2026, 11, 9, 9, 0), end: new Date(2026, 11, 9, 10, 30), subject: "Quants", note: "", edited: false, ...o });
+	const csv = logic.sessionsToCsv([
+		mk({ note: 'ratios, "hard" ones\nretry', edited: true }),
+		mk({ session: 2, end: null, subject: "" }),
+	]);
+	const lines = csv.split("\n");
+	assert.equal(lines[0], "date,session,start,end,duration_min,subject,note,edited");
+	assert.ok(csv.includes('"ratios, ""hard"" ones\nretry"'));
+	assert.ok(csv.includes("2026-12-09,1,2026-12-09T09:00:00,2026-12-09T10:30:00,90,Quants"));
+	assert.ok(csv.includes("2026-12-09,2,2026-12-09T09:00:00,,,,,false"));
+	assert.ok(csv.endsWith("\n"));
 });
 
 console.log(`\n${passed} passed`);

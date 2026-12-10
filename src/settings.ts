@@ -40,8 +40,8 @@ export class StudySettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("Daily goal")
-			.setDesc("Minutes you aim to study per day. Drives the goal ring, the goal line on the graph and the activity heatmap. Set 0 to turn it off.")
+			.setName("Daily goal (default)")
+			.setDesc("Minutes you aim to study per day. Drives the goal ring, the goal line on the graph and the activity heatmap. Set 0 to turn it off. Each dashboard can use its own goal: click the ring on its top card.")
 			.addText((t) => {
 				t.inputEl.type = "number";
 				t.inputEl.min = "0";
@@ -54,8 +54,23 @@ export class StudySettingTab extends PluginSettingTab {
 			});
 
 		new Setting(containerEl)
-			.setName("Streak minimum")
-			.setDesc("Minutes you need to study in a day for it to count towards your streak.")
+			.setName("Dashboard width (default)")
+			.setDesc("How much of the window the dashboard uses on wide screens. Each dashboard also has its own slider at the top. Narrow windows and phones always use the full width.")
+			.addSlider((s) =>
+				s
+					.setLimits(50, 100, 5)
+					.setValue(settings.dashboardWidthPct)
+					.setDynamicTooltip()
+					.onChange(async (v) => {
+						settings.dashboardWidthPct = v;
+						await this.plugin.saveSettings();
+						this.plugin.refresh();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Streak minimum (default)")
+			.setDesc("Default minutes you need to study in a day for it to count towards your streak. Each dashboard can override this with the pencil on its Streak tile.")
 			.addText((t) => {
 				t.inputEl.type = "number";
 				t.inputEl.min = "1";

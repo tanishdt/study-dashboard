@@ -1,7 +1,9 @@
-import { App, FuzzySuggestModal, Modal, Notice, Setting } from "obsidian";
+import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile, setIcon } from "obsidian";
 import type StudyDashboardPlugin from "./main";
 import type { DashboardInfo, Session } from "./types";
-import { dayKey, timeKey } from "./stats";
+import { dayKey, formatDuration, sessionMs, timeKey } from "./stats";
+import { sessionsToCsv } from "./logic";
+import { NO_SUBJECT } from "./types";
 
 export class PromptModal extends Modal {
 	constructor(
@@ -254,5 +256,153 @@ export class DashboardPicker extends FuzzySuggestModal<DashboardInfo> {
 
 	onChooseItem(item: DashboardInfo): void {
 		this.onPick(item);
+	}
+}
+
+type SortKey = "date" | "session" | "duration" | "subject";
+
+/** Every session of one dashboard in a searchable, sortable table, with CSV export. */
+export class DataModal extends Modal {
+	private query = "";
+	private sortKey: SortKey = "date";
+	private asc = false;
+
+	constructor(app: App, private plugin: StudyDashboardPlugin, private dashId: string) {
+		super(app);
+	}
+
+	onOpen(): void {
+		this.modalEl.addClass("sd-data-modal");
+		this.render();
+	}
+
+	private rows(): Session[] {
+		const now = new Date();
+		const q = this.query.trim().toLowerCase();
+		let list = this.plugin.store.list(this.dashId);
+		if (q) {
+			list = list.filter((s) =>
+				[dayKey(s.start), s.subject, s.note, `session ${s.session}`].join(" ").toLowerCase().includes(q)
+			);
+		}
+		const dir = this.asc ? 1 : -1;
+		const key = this.sortKey;
+		return [...list].sort((a, b) => {
+			let r = 0;
+			if (key === "date") r = a.start.getTime() - b.start.getTime();
+			else if (key === "session") r = a.session - b.session || a.start.getTime() - b.start.getTime();
+			else if (key === "duration") r = sessionMs(a, now) - sessionMs(b, now);
+			else r = (a.subject || NO_SUBJECT).localeCompare(b.subject || NO_SUBJECT);
+			return r * dir;
+		});
+	}
+
+	private render(): void {
+		const { contentEl } = this;
+		contentEl.empty();
+		const dash = this.plugin.getDashboard(this.dashId);
+		const now = new Date();
+		const rows = this.rows();
+		const total = rows.reduce((n, s) => n + sessionMs(s, now), 0);
+
+		contentEl.createEl("h2", { text: `${dash.name}: all data` });
+
+		const bar = contentEl.createDiv("sd-data-bar");
+		const search = bar.createEl("input", { type: "text", cls: "sd-data-search" });
+		search.placeholder = "Search date, subject or note";
+		search.value = this.query;
+		search.addEventListener("input", () => {
+			this.query = search.value;
+			this.renderTable(table, foot);
+		});
+		const copy = bar.createEl("button", { text: "Copy CSV" });
+		copy.addEventListener("click", () => {
+			void navigator.clipboard.writeText(sessionsToCsv(this.rows())).then(
+				() => new Notice("CSV copied to the clipboard."),
+				() => new Notice("Could not copy. Use Save CSV instead.")
+			);
+		});
+		const save = bar.createEl("button", { cls: "mod-cta", text: "Save CSV to vault" });
+		save.addEventListener("click", () => void this.saveCsv());
+
+		const wrap = contentEl.createDiv("sd-data-wrap");
+		const table = wrap.createEl("table", { cls: "sd-data-table" });
+		const foot = contentEl.createDiv("sd-data-foot");
+		this.renderTable(table, foot);
+		void total;
+	}
+
+	private renderTable(table: HTMLElement, foot: HTMLElement): void {
+		table.empty();
+		foot.empty();
+		const now = new Date();
+		const rows = this.rows();
+		const head = table.createEl("thead").createEl("tr");
+		const cols: [string, SortKey | null][] = [
+			["Date", "date"],
+			["#", "session"],
+			["Start", null],
+			["End", null],
+			["Duration", "duration"],
+			["Subject", "subject"],
+			["Note", null],
+		];
+		for (const [label, key] of cols) {
+			const th = head.createEl("th", { text: label });
+			if (!key) continue;
+			th.addClass("is-sortable");
+			if (this.sortKey === key) th.setText(label + (this.asc ? " ▲" : " ▼"));
+			th.addEventListener("click", () => {
+				if (this.sortKey === key) this.asc = !this.asc;
+				else {
+					this.sortKey = key;
+					this.asc = key === "subject";
+				}
+				this.render();
+			});
+		}
+		const body = table.createEl("tbody");
+		for (const s of rows) {
+			const tr = body.createEl("tr");
+			tr.createEl("td", { text: dayKey(s.start) });
+			tr.createEl("td", { text: String(s.session) });
+			tr.createEl("td", { text: timeKey(s.start) });
+			tr.createEl("td", { text: s.end ? timeKey(s.end) : "running" });
+			tr.createEl("td", { text: formatDuration(sessionMs(s, now)) });
+			tr.createEl("td", { text: s.subject || NO_SUBJECT });
+			tr.createEl("td", { text: s.note + (s.edited ? " (edited)" : "") });
+			tr.addEventListener("click", () => {
+				const f = this.app.vault.getAbstractFileByPath(s.path);
+				if (f instanceof TFile) {
+					void this.app.workspace.getLeaf(false).openFile(f);
+					this.close();
+				}
+			});
+		}
+		if (rows.length === 0) {
+			const tr = body.createEl("tr");
+			tr.createEl("td", { text: "No sessions match.", attr: { colspan: "7" } });
+		}
+		const total = rows.reduce((n, s) => n + sessionMs(s, now), 0);
+		const icon = foot.createSpan("sd-data-foot-icon");
+		setIcon(icon, "table");
+		foot.createSpan({
+			text: `${rows.length} session${rows.length === 1 ? "" : "s"} · ${formatDuration(total)} total. Click a row to open its note.`,
+		});
+	}
+
+	private async saveCsv(): Promise<void> {
+		const root = this.plugin.settings.rootFolder.replace(/\/+$/, "");
+		const path = `${root}/${this.dashId}-export.csv`;
+		const csv = sessionsToCsv(this.rows());
+		try {
+			await this.plugin.store.ensureFolder(root);
+			const existing = this.app.vault.getAbstractFileByPath(path);
+			if (existing instanceof TFile) await this.app.vault.modify(existing, csv);
+			else await this.app.vault.create(path, csv);
+			new Notice(`Saved ${path}`);
+		} catch (e) {
+			new Notice(`Could not save the CSV: ${(e as Error).message}`);
+		}
 	}
 }

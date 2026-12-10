@@ -11,11 +11,27 @@ export interface Session {
 	edited: boolean;
 }
 
+/** How the all-in-one dashboard is arranged (saved per dashboard). */
+export interface Layout {
+	order: Section[];
+	hidden: Section[];
+	/** Sections shown at half width on wide screens (side by side). */
+	half: Section[];
+}
+
 export interface DashboardInfo {
 	id: string;
 	name: string;
 	subjects: string[];
 	lastSubject: string;
+	/** Minutes needed in a day to count towards the streak. Falls back to the global setting. */
+	streakMinMinutes?: number;
+	/** Daily goal in minutes for this dashboard. Falls back to the global setting. */
+	dailyGoalMinutes?: number;
+	/** How much of the window the dashboard uses on wide screens (50 to 100). */
+	widthPct?: number;
+	/** Custom arrangement of the all-in-one dashboard. Missing = default layout. */
+	layout?: Partial<Layout>;
 }
 
 export interface PluginSettings {
@@ -25,6 +41,8 @@ export interface PluginSettings {
 	streakMinMinutes: number;
 	/** Daily study goal in minutes. 0 turns the goal ring and goal line off. */
 	dailyGoalMinutes: number;
+	/** Default width of the dashboard as a percentage of the window (50 to 100). */
+	dashboardWidthPct: number;
 	dashboards: Record<string, DashboardInfo>;
 	dataVersion: number;
 }
@@ -35,8 +53,8 @@ export interface DashboardFilter {
 	subject: string | null;
 }
 
-export type Section = "timer" | "stats" | "graph" | "subjects" | "heatmap" | "sessions";
-export const ALL_SECTIONS: Section[] = ["timer", "stats", "graph", "subjects", "heatmap", "sessions"];
+export type Section = "timer" | "stats" | "graph" | "subjects" | "heatmap" | "sessions" | "data";
+export const ALL_SECTIONS: Section[] = ["timer", "stats", "graph", "subjects", "heatmap", "sessions", "data"];
 
 export const CURRENT_DATA_VERSION = 1;
 export const NO_SUBJECT = "No subject";
@@ -46,6 +64,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 	weekStart: 1,
 	streakMinMinutes: 30,
 	dailyGoalMinutes: 120,
+	dashboardWidthPct: 75,
 	dashboards: {},
 	dataVersion: CURRENT_DATA_VERSION,
 };

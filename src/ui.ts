@@ -1,6 +1,6 @@
 import { MarkdownRenderChild, setIcon } from "obsidian";
 import type StudyDashboardPlugin from "./main";
-import type { Section, Session } from "./types";
+import type { Layout, Section, Session } from "./types";
 import { NO_SUBJECT } from "./types";
 import {
 	addDays,
@@ -21,15 +21,28 @@ import {
 	totalsByDay,
 	weekToDate,
 } from "./stats";
-import { ConfirmModal, EditSessionModal, PromptModal, SubjectsModal } from "./modals";
+import { moveSection, moveTo, toggleHalf, toggleHidden } from "./logic";
+import { ConfirmModal, DataModal, EditSessionModal, PromptModal, SubjectsModal } from "./modals";
 
 type Range = "week" | "month" | "all";
 type GraphDays = 7 | 14 | 30;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const NEW_SUBJECT = "__new__";
 const SESSIONS_SHOWN = 10;
 const HEATMAP_WEEKS = 26;
+
+const SECTION_NAMES: Record<Section, string> = {
+	timer: "Timer",
+	stats: "Overview",
+	graph: "Study time graph",
+	subjects: "By subject",
+	heatmap: "Activity",
+	sessions: "Sessions",
+	data: "Data",
+};
+
+const goalLabel = (min: number): string =>
+	min >= 60 && min % 60 === 0 ? `${min / 60}h` : min > 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min}m`;
 
 const fmtTime = (d: Date): string => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
@@ -63,12 +76,16 @@ export class DashboardBlock extends MarkdownRenderChild {
 	private draftNote = "";
 	private pending = 0;
 	private animate = true; // grow-in animation on the first draw only
+	private editing = false; // layout editing mode (all-in-one dashboard only)
+	private dragging: Section | null = null;
+	private resizer: ResizeObserver | null = null;
 
 	constructor(
 		el: HTMLElement,
 		private plugin: StudyDashboardPlugin,
 		private dashId: string,
-		private sections: Section[]
+		private sections: Section[],
+		private full = false
 	) {
 		super(el);
 		this.draftSubject = plugin.getDashboard(dashId).lastSubject;
@@ -79,6 +96,37 @@ export class DashboardBlock extends MarkdownRenderChild {
 		this.register(this.plugin.onRefresh(() => this.schedule()));
 		this.registerInterval(window.setInterval(() => this.tick(), 1000));
 		this.register(() => window.clearTimeout(this.pending));
+		if (this.full) {
+			const pane = this.containerEl.closest(".view-content") as HTMLElement | null;
+			if (pane && typeof ResizeObserver !== "undefined") {
+				this.resizer = new ResizeObserver(() => this.applyWidth());
+				this.resizer.observe(pane);
+				this.register(() => this.resizer?.disconnect());
+			}
+		}
+	}
+
+	/**
+	 * On wide panes, make the dashboard use `widthPct` of the pane and centre it,
+	 * even when Obsidian's readable line width would squeeze it into a narrow column.
+	 */
+	private applyWidth(pct = this.plugin.widthPct(this.dashId)): void {
+		const el = this.containerEl;
+		const pane = el.closest(".view-content") as HTMLElement | null;
+		if (!this.full || !pane) return;
+		el.style.width = "";
+		el.style.marginLeft = "";
+		el.style.marginRight = "";
+		const paneW = pane.clientWidth;
+		if (paneW < 700 || pct >= 100 && paneW < 700) return; // phones and narrow panes: natural width
+		const target = Math.round((paneW * pct) / 100);
+		const paneRect = pane.getBoundingClientRect();
+		const rect = el.getBoundingClientRect();
+		const wantLeft = paneRect.left + (paneW - target) / 2;
+		el.style.width = `${target}px`;
+		el.style.maxWidth = "none";
+		el.style.marginLeft = `${Math.round(wantLeft - rect.left)}px`;
+		el.style.marginRight = "0";
 	}
 
 	private schedule(): void {
@@ -91,10 +139,102 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const now = Date.now();
 		this.clockEl?.setText(formatClock(now - this.runningStart.getTime()));
 		const minute = Math.floor(now / 60000);
-		if (minute !== this.lastMinute) {
+		if (minute !== this.lastMinute && !this.editing) {
 			this.lastMinute = minute;
 			this.render(); // keep totals, ring and graph fresh while a session runs
 		}
+	}
+
+	// ---------- rearranging the dashboard ----------
+
+	private change(fn: (l: Layout) => Layout): void {
+		void this.plugin.updateLayout(this.dashId, fn);
+	}
+
+	private renderToolbar(root: HTMLElement): void {
+		const bar = root.createDiv("sd-toolbar");
+		if (this.editing) {
+			bar.createSpan({
+				cls: "sd-muted",
+				text: "Drag the handle or use the arrows. Saved automatically.",
+			});
+			const reset = bar.createEl("button", { cls: "sd-link", text: "Reset layout" });
+			reset.addEventListener("click", () => void this.plugin.resetLayout(this.dashId));
+			const done = bar.createEl("button", { cls: "mod-cta sd-done", text: "Done" });
+			done.addEventListener("click", () => {
+				this.editing = false;
+				this.render();
+			});
+		} else {
+			const w = bar.createDiv("sd-width");
+			setIcon(w.createSpan("sd-customize-icon"), "move-horizontal");
+			const pct = this.plugin.widthPct(this.dashId);
+			const out = w.createSpan({ cls: "sd-muted sd-width-val", text: `${pct}%` });
+			const slider = w.createEl("input", {
+				type: "range",
+				cls: "sd-width-slider",
+				attr: { min: "50", max: "100", step: "5", "aria-label": "Dashboard width on wide screens" },
+			});
+			slider.value = String(pct);
+			slider.addEventListener("input", () => {
+				out.setText(`${slider.value}%`);
+				this.applyWidth(Number(slider.value));
+			});
+			slider.addEventListener("change", () => void this.plugin.setWidthPct(this.dashId, Number(slider.value)));
+			const b = bar.createEl("button", { cls: "sd-link sd-customize" });
+			setIcon(b.createSpan("sd-customize-icon"), "layout-dashboard");
+			b.createSpan({ text: "Customize layout" });
+			b.addEventListener("click", () => {
+				this.editing = true;
+				this.render();
+			});
+		}
+	}
+
+	private renderEditBar(el: HTMLElement, sec: Section, layout: Layout): void {
+		const hidden = layout.hidden.includes(sec);
+		const half = layout.half.includes(sec);
+		const bar = el.createDiv("sd-edit-bar");
+
+		const handle = bar.createSpan({ cls: "sd-grip", attr: { draggable: "true", title: "Drag to move" } });
+		setIcon(handle, "grip-vertical");
+		handle.addEventListener("dragstart", (e) => {
+			this.dragging = sec;
+			if (e.dataTransfer) {
+				e.dataTransfer.setData("text/plain", sec);
+				e.dataTransfer.effectAllowed = "move";
+			}
+		});
+		handle.addEventListener("dragend", () => (this.dragging = null));
+		bar.createSpan({ cls: "sd-edit-name", text: SECTION_NAMES[sec] + (hidden ? " (hidden)" : "") });
+
+		const btns = bar.createDiv("sd-edit-btns");
+		const mk = (icon: string, label: string, fn: () => void) => {
+			const b = btns.createEl("button", { cls: "sd-icon-btn", attr: { "aria-label": label, title: label } });
+			setIcon(b, icon);
+			b.addEventListener("click", fn);
+		};
+		mk("chevron-up", "Move up", () => this.change((l) => moveSection(l, sec, -1)));
+		mk("chevron-down", "Move down", () => this.change((l) => moveSection(l, sec, 1)));
+		mk(half ? "rectangle-horizontal" : "columns-2", half ? "Make full width" : "Make half width", () =>
+			this.change((l) => toggleHalf(l, sec))
+		);
+		mk(hidden ? "eye" : "eye-off", hidden ? "Show" : "Hide", () => this.change((l) => toggleHidden(l, sec)));
+
+		el.addEventListener("dragover", (e) => {
+			if (this.dragging && this.dragging !== sec) {
+				e.preventDefault();
+				el.addClass("is-drop");
+			}
+		});
+		el.addEventListener("dragleave", () => el.removeClass("is-drop"));
+		el.addEventListener("drop", (e) => {
+			e.preventDefault();
+			el.removeClass("is-drop");
+			const from = this.dragging;
+			this.dragging = null;
+			if (from && from !== sec) this.change((l) => moveTo(l, from, sec));
+		});
 	}
 
 	// ---------- small builders ----------
@@ -146,7 +286,7 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const root = this.containerEl;
 		root.empty();
 		root.addClass("sd-root");
-		root.toggleClass("sd-full", this.sections.length > 1);
+		root.toggleClass("sd-full", this.full);
 		root.toggleClass("sd-anim", this.animate);
 		this.clockEl = null;
 		this.runningStart = null;
@@ -157,8 +297,21 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const running = all.find((s) => !s.end) ?? null;
 		const filter = this.plugin.getFilter(this.dashId);
 
-		for (const sec of this.sections) {
-			const el = root.createDiv({ cls: `sd-section sd-${sec}` });
+		const layout = this.full ? this.plugin.getLayout(this.dashId) : null;
+		this.applyWidth();
+		if (layout) this.renderToolbar(root);
+		for (const sec of layout ? layout.order : this.sections) {
+			const hidden = layout?.hidden.includes(sec) ?? false;
+			if (hidden && !this.editing) continue;
+			const el = root.createDiv({
+				cls:
+					`sd-section sd-${sec}` +
+					(layout?.half.includes(sec) ? " sd-half" : "") +
+					(layout && this.editing ? " is-editing" : "") +
+					(hidden ? " is-hidden" : ""),
+			});
+			if (layout && this.editing) this.renderEditBar(el, sec, layout);
+			if (hidden) continue;
 			switch (sec) {
 				case "timer":
 					this.renderTimer(el, running, all, now);
@@ -178,6 +331,9 @@ export class DashboardBlock extends MarkdownRenderChild {
 				case "sessions":
 					this.renderSessions(el, all, now, filter);
 					break;
+				case "data":
+					this.renderData(el, all, now);
+					break;
 			}
 		}
 		this.animate = false;
@@ -188,17 +344,27 @@ export class DashboardBlock extends MarkdownRenderChild {
 	private renderTimer(el: HTMLElement, running: Session | null, all: Session[], now: Date): void {
 		const settings = this.plugin.settings;
 		const dash = this.plugin.getDashboard(this.dashId);
-		const goalMs = settings.dailyGoalMinutes * 60000;
+		const goalMs = this.plugin.goalMinutes(this.dashId) * 60000;
 		const totals = totalsByDay(all, now);
 		const todayMs = totals.get(dayKey(now)) ?? 0;
-		const { current } = streaks(totals, now, settings.streakMinMinutes * 60000);
+		const { current } = streaks(totals, now, this.plugin.streakMinutes(this.dashId) * 60000);
 
 		const card = el.createDiv({ cls: "sd-card sd-hero" + (running ? " is-running" : "") });
 		const top = card.createDiv("sd-hero-top");
 
 		// left: ring + text
 		const main = top.createDiv("sd-hero-main");
-		if (goalMs > 0) main.appendChild(this.ring(todayMs / goalMs));
+		if (goalMs > 0) {
+			const ringBtn = main.createEl("button", {
+				cls: "sd-ring-btn",
+				attr: {
+					"aria-label": `Today: ${Math.round((todayMs / goalMs) * 100)}% of your ${formatDuration(goalMs)} daily goal. Click to change the goal.`,
+					title: `${formatDuration(todayMs)} of ${formatDuration(goalMs)} studied today. Click to change the goal.`,
+				},
+			});
+			ringBtn.appendChild(this.ring(todayMs / goalMs));
+			ringBtn.addEventListener("click", () => this.editGoal());
+		}
 		const text = main.createDiv("sd-hero-text");
 		text.createDiv({ cls: "sd-greet", text: greeting(now) });
 		text.createDiv({ cls: "sd-title", text: dash.name });
@@ -208,7 +374,12 @@ export class DashboardBlock extends MarkdownRenderChild {
 		else if (goalMs > 0 && todayMs > 0) summary = `${formatDuration(goalMs - todayMs)} left to hit today's goal`;
 		else if (current > 0) summary = `${current}-day streak. Study today to keep it going.`;
 		else summary = "Nothing logged yet today. Start when you're ready.";
-		text.createDiv({ cls: "sd-sub", text: summary });
+		const sub = text.createDiv({ cls: "sd-sub", text: summary });
+		const goalLink = sub.createEl("button", {
+			cls: "sd-link sd-goal-link",
+			text: goalMs > 0 ? `Goal ${goalLabel(goalMs / 60000)}/day · change` : "Set a daily goal",
+		});
+		goalLink.addEventListener("click", () => this.editGoal());
 
 		// right: compact clock + round button
 		const side = top.createDiv("sd-hero-side");
@@ -257,31 +428,117 @@ export class DashboardBlock extends MarkdownRenderChild {
 			return;
 		}
 
-		const dot = bottom.createSpan("sd-dot sd-dot-lg");
-		dot.style.background = subjectColor(this.draftSubject);
-		const select = bottom.createEl("select", { cls: "dropdown sd-select" });
-		select.createEl("option", { value: "", text: NO_SUBJECT });
-		const subjects = [...dash.subjects];
-		if (this.draftSubject && !subjects.includes(this.draftSubject)) subjects.push(this.draftSubject);
-		for (const sub of subjects) select.createEl("option", { value: sub, text: sub });
-		select.createEl("option", { value: NEW_SUBJECT, text: "＋ New subject…" });
-		select.value = this.draftSubject;
-		select.addEventListener("change", () => {
-			if (select.value === NEW_SUBJECT) {
-				select.value = this.draftSubject;
-				new PromptModal(this.plugin.app, "New subject", "e.g. Financial Reporting", "", "Add", (name) => {
-					this.draftSubject = name;
-					void this.plugin.ensureSubject(this.dashId, name);
-				}).open();
-			} else {
-				this.draftSubject = select.value;
-				dot.style.background = subjectColor(this.draftSubject);
-			}
-		});
+		this.renderSubjectPicker(bottom, dash.subjects);
 		const note = bottom.createEl("input", { type: "text", cls: "sd-input" });
 		note.placeholder = "Note (optional)";
 		note.value = this.draftNote;
 		note.addEventListener("input", () => (this.draftNote = note.value));
+	}
+
+	private editGoal(): void {
+		const current = this.plugin.goalMinutes(this.dashId);
+		new PromptModal(
+			this.plugin.app,
+			"Daily goal",
+			"Minutes per day, e.g. 120 (0 turns the goal off)",
+			String(current),
+			"Save",
+			(v) => {
+				const n = Number(v.trim());
+				void this.plugin.setGoalMinutes(this.dashId, n);
+			}
+		).open();
+	}
+
+	/** Type to search your subjects; pick one, or add what you typed as a new subject. */
+	private renderSubjectPicker(parent: HTMLElement, subjects: string[]): void {
+		const wrap = parent.createDiv("sd-combo");
+		const dot = wrap.createSpan("sd-dot sd-dot-lg");
+		dot.style.background = subjectColor(this.draftSubject);
+		const input = wrap.createEl("input", { type: "text", cls: "sd-input sd-combo-input" });
+		input.placeholder = "Subject (type to search or add)";
+		input.value = this.draftSubject;
+		input.setAttribute("role", "combobox");
+		input.setAttribute("aria-expanded", "false");
+		input.autocomplete = "off";
+		const list = wrap.createDiv("sd-combo-list");
+		list.hide();
+		let active = -1;
+		let options: { label: string; value: string; isNew: boolean }[] = [];
+
+		const choose = (value: string) => {
+			this.draftSubject = value;
+			input.value = value;
+			dot.style.background = subjectColor(value);
+			close();
+		};
+		const close = () => {
+			list.hide();
+			input.setAttribute("aria-expanded", "false");
+			active = -1;
+		};
+		const paint = () => {
+			list.empty();
+			options.forEach((o, i) => {
+				const row = list.createDiv({ cls: "sd-combo-item" + (i === active ? " is-active" : "") });
+				const d = row.createSpan("sd-dot");
+				d.style.background = o.isNew ? "var(--text-faint)" : subjectColor(o.value);
+				row.createSpan({ text: o.label });
+				// pointerdown fires before the input loses focus, so the pick is not lost
+				row.addEventListener("pointerdown", (e) => {
+					e.preventDefault();
+					choose(o.value);
+				});
+			});
+		};
+		const open = () => {
+			const q = input.value.trim().toLowerCase();
+			options = subjects
+				.filter((s) => !q || s.toLowerCase().includes(q))
+				.map((s) => ({ label: s, value: s, isNew: false }));
+			const typed = input.value.trim();
+			if (typed && !subjects.some((s) => s.toLowerCase() === typed.toLowerCase())) {
+				options.push({ label: `Add “${typed}”`, value: typed, isNew: true });
+			}
+			if (!q) options.unshift({ label: NO_SUBJECT, value: "", isNew: false });
+			if (options.length === 0) return close();
+			active = Math.min(active, options.length - 1);
+			paint();
+			list.show();
+			input.setAttribute("aria-expanded", "true");
+		};
+
+		input.addEventListener("focus", () => {
+			input.select();
+			open();
+		});
+		input.addEventListener("input", () => {
+			this.draftSubject = input.value.trim();
+			dot.style.background = subjectColor(this.draftSubject);
+			active = -1;
+			open();
+		});
+		input.addEventListener("keydown", (e) => {
+			if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+				e.preventDefault();
+				if (list.isShown() === false) open();
+				const n = options.length;
+				if (n === 0) return;
+				active = (active + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+				paint();
+			} else if (e.key === "Enter") {
+				if (active >= 0 && options[active]) {
+					e.preventDefault();
+					choose(options[active].value);
+				} else close();
+			} else if (e.key === "Escape") {
+				close();
+			}
+		});
+		input.addEventListener("blur", () => {
+			this.draftSubject = input.value.trim();
+			window.setTimeout(close, 0);
+		});
 	}
 
 	// ----- colorful stat tiles -----
@@ -293,7 +550,8 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const sessionsToday = all.filter((s) => dayKey(s.start) === dayKey(now)).length;
 		const week = weekToDate(totals, now, settings.weekStart);
 		const month = monthToDate(totals, now);
-		const { current, best } = streaks(totals, now, settings.streakMinMinutes * 60000);
+		const streakMin = this.plugin.streakMinutes(this.dashId);
+		const { current, best } = streaks(totals, now, streakMin * 60000);
 		const weekStart = startOfWeek(now, settings.weekStart);
 
 		const grid = el.createDiv("sd-tiles");
@@ -325,10 +583,20 @@ export class DashboardBlock extends MarkdownRenderChild {
 		this.tile(grid, {
 			label: "Streak",
 			value: `${current} day${current === 1 ? "" : "s"}`,
-			sub: `best ${best} · ${settings.streakMinMinutes}m/day to count`,
+			sub: `best ${best} · ${formatDuration(streakMin * 60000)}/day to count`,
 			icon: "flame",
 			color: "orange",
 			hot: current > 0,
+			editLabel: "Change the daily minimum for your streak",
+			onEdit: () =>
+				new PromptModal(
+					this.plugin.app,
+					"Streak minimum",
+					"Minutes per day",
+					String(streakMin),
+					"Save",
+					(v) => void this.plugin.setStreakMinutes(this.dashId, Number(v))
+				).open(),
 		});
 	}
 
@@ -343,9 +611,19 @@ export class DashboardBlock extends MarkdownRenderChild {
 			delta?: number | null;
 			deltaLabel?: string;
 			hot?: boolean;
+			editLabel?: string;
+			onEdit?: () => void;
 		}
 	): void {
 		const t = parent.createDiv({ cls: `sd-card sd-tile sd-c-${o.color}` + (o.hot ? " is-hot" : "") });
+		if (o.onEdit) {
+			const edit = t.createEl("button", {
+				cls: "sd-icon-btn sd-tile-edit",
+				attr: { "aria-label": o.editLabel ?? "Edit" },
+			});
+			setIcon(edit, "pencil");
+			edit.addEventListener("click", o.onEdit);
+		}
 		const head = t.createDiv("sd-tile-head");
 		const ic = head.createSpan("sd-tile-icon");
 		setIcon(ic, o.icon);
@@ -371,7 +649,7 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const totals = totalsByDay(all, now);
 		const perDay = daySubjectMs(all, now);
 		const days = lastNDays(totals, n, now);
-		const goalMs = this.plugin.settings.dailyGoalMinutes * 60000;
+		const goalMs = this.plugin.goalMinutes(this.dashId) * 60000;
 		const max = Math.max(1, ...days.map((d) => d.ms), goalMs);
 		const sum = days.reduce((a, d) => a + d.ms, 0);
 
@@ -526,7 +804,8 @@ export class DashboardBlock extends MarkdownRenderChild {
 	private renderHeatmap(el: HTMLElement, all: Session[], now: Date, selectedDay: string | null): void {
 		const settings = this.plugin.settings;
 		const totals = totalsByDay(all, now);
-		const goalMs = settings.dailyGoalMinutes > 0 ? settings.dailyGoalMinutes * 60000 : 2 * 3600000;
+		const goalMin = this.plugin.goalMinutes(this.dashId);
+		const goalMs = goalMin > 0 ? goalMin * 60000 : 2 * 3600000;
 		const first = addDays(startOfWeek(now, settings.weekStart), -(HEATMAP_WEEKS - 1) * 7);
 		const todayKey = dayKey(now);
 
@@ -571,6 +850,24 @@ export class DashboardBlock extends MarkdownRenderChild {
 	}
 
 	// ----- sessions, grouped by day, filtered by whatever you clicked -----
+
+	private renderData(el: HTMLElement, all: Session[], now: Date): void {
+		const card = el.createDiv("sd-card sd-data-card");
+		const head = card.createDiv("sd-card-head");
+		head.createDiv({ cls: "sd-card-title", text: "Data" });
+		const total = all.reduce((n, s) => n + sessionMs(s, now), 0);
+		const oldest = all.length ? all[all.length - 1].start : null;
+		const info = card.createDiv({ cls: "sd-muted sd-data-info" });
+		info.setText(
+			all.length
+				? `${all.length} session${all.length === 1 ? "" : "s"} · ${formatDuration(total)} logged since ${dayKey(oldest as Date)}`
+				: "Nothing logged yet."
+		);
+		const btn = card.createEl("button", { cls: "mod-cta sd-data-btn" });
+		setIcon(btn.createSpan("sd-customize-icon"), "table");
+		btn.createSpan({ text: "View all data" });
+		btn.addEventListener("click", () => new DataModal(this.plugin.app, this.plugin, this.dashId).open());
+	}
 
 	private renderSessions(
 		el: HTMLElement,
