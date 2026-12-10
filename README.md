@@ -50,7 +50,7 @@ Every session is listed newest first, grouped by day with each day's total. Use 
 ### And more
 
 - **View all data:** a **Data** card at the end opens a searchable, sortable table of every session, with **Copy CSV** and **Save CSV to vault**.
-- **Make it yours:** **Customize layout** lets you drag sections around, hide them, or show two side by side. The small slider next to it sets how much of a wide monitor the dashboard uses (75% by default).
+- **Make it yours:** **Customize layout** lets you drag sections around with a smooth animation, hide them, and resize each one (⅓, ½, ⅔ or full width). The **Width** box next to it sets how much of a wide monitor the dashboard uses (75% by default).
 - **Several dashboards:** each with its own sessions, subjects, goal and streak minimum.
 
 ---
@@ -118,9 +118,18 @@ Active filters appear as blue chips at the top of the Sessions card. Click a chi
 
 ### Width on big screens
 
-On a wide monitor the dashboard uses **75%** of the window and sits in the middle, so it is not stretched edge to edge. Use the small **slider at the top left** of the dashboard (50% to 100%) to make it narrower or wider. It is saved per dashboard, and the default for new dashboards is in the settings. On phones and narrow panes the slider is hidden and the full width is used. This applies to the all-in-one `study-dashboard` block.
+On a wide monitor the dashboard uses **75%** of the window and sits in the middle, so it is not stretched edge to edge. The **Width** box at the top left sets it per dashboard: type a percentage (50 to 100) and press Enter, or use the **−** and **+** buttons to move in steps of 5. Nothing changes while you type, so it never jumps around. The default for new dashboards is in the settings. On phones and narrow panes the full width is used and the box is hidden. This applies to the all-in-one `study-dashboard` block.
 
----
+### Customize layout
+
+Press **Customize layout** at the top right of the dashboard. Every block gets a bar and a dashed frame:
+
+- **Move:** drag the grip on the left of a block's bar onto another block, or use the up and down arrows. Blocks glide to their new places and the one you moved pulses briefly.
+- **Resize:** drag the handle on the right edge of a block, or press **⅓**, **½**, **⅔** or **Full** in its bar. Sizes snap to those widths, a small badge shows the percentage while you drag, and blocks that fit side by side sit on the same row. Resizing only applies on wide screens. On phones every block is full width.
+- **Hide:** the eye button hides a block you do not need. Show it again the same way.
+- **Reset layout** puts everything back, and **Done** leaves edit mode. Changes save automatically per dashboard, and new sections added by future updates appear on their own.
+
+Animations are skipped if your system is set to reduce motion.
 
 ### View all data
 

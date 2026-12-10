@@ -21,7 +21,7 @@ import {
 	totalsByDay,
 	weekToDate,
 } from "./stats";
-import { moveSection, moveTo, toggleHalf, toggleHidden } from "./logic";
+import { moveSection, moveTo, setSpan, toggleHidden } from "./logic";
 import { ConfirmModal, DataModal, EditSessionModal, PromptModal, SubjectsModal } from "./modals";
 
 type Range = "week" | "month" | "all";
@@ -43,6 +43,8 @@ const SECTION_NAMES: Record<Section, string> = {
 
 const goalLabel = (min: number): string =>
 	min >= 60 && min % 60 === 0 ? `${min / 60}h` : min > 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min}m`;
+
+const snapSpanLocal = (n: number): number => [3, 4, 6, 8, 9, 12].reduce((b, c) => (Math.abs(c - n) < Math.abs(b - n) ? c : b), 12);
 
 const fmtTime = (d: Date): string => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
@@ -79,6 +81,7 @@ export class DashboardBlock extends MarkdownRenderChild {
 	private editing = false; // layout editing mode (all-in-one dashboard only)
 	private dragging: Section | null = null;
 	private resizer: ResizeObserver | null = null;
+	private justChanged: Section | null = null; // gets a little "pop" after it is moved or resized
 
 	constructor(
 		el: HTMLElement,
@@ -156,7 +159,7 @@ export class DashboardBlock extends MarkdownRenderChild {
 		if (this.editing) {
 			bar.createSpan({
 				cls: "sd-muted",
-				text: "Drag the handle or use the arrows. Saved automatically.",
+				text: "Drag the handle to move, drag the right edge or use ⅓ ½ ⅔ Full to resize. Saved automatically.",
 			});
 			const reset = bar.createEl("button", { cls: "sd-link", text: "Reset layout" });
 			reset.addEventListener("click", () => void this.plugin.resetLayout(this.dashId));
@@ -167,20 +170,34 @@ export class DashboardBlock extends MarkdownRenderChild {
 			});
 		} else {
 			const w = bar.createDiv("sd-width");
+			w.setAttribute("title", "How much of the window the dashboard uses on wide screens");
 			setIcon(w.createSpan("sd-customize-icon"), "move-horizontal");
-			const pct = this.plugin.widthPct(this.dashId);
-			const out = w.createSpan({ cls: "sd-muted sd-width-val", text: `${pct}%` });
-			const slider = w.createEl("input", {
-				type: "range",
-				cls: "sd-width-slider",
-				attr: { min: "50", max: "100", step: "5", "aria-label": "Dashboard width on wide screens" },
+			w.createSpan({ cls: "sd-muted", text: "Width" });
+			const commit = (n: number) => {
+				if (!Number.isFinite(n)) return;
+				const v = Math.min(100, Math.max(50, Math.round(n)));
+				if (v !== this.plugin.widthPct(this.dashId)) void this.plugin.setWidthPct(this.dashId, v);
+			};
+			const minus = w.createEl("button", { cls: "sd-step", text: "−", attr: { "aria-label": "Narrower" } });
+			const field = w.createEl("input", {
+				type: "text",
+				cls: "sd-width-input",
+				attr: { inputmode: "numeric", maxlength: "3", "aria-label": "Dashboard width in percent (50 to 100)" },
 			});
-			slider.value = String(pct);
-			slider.addEventListener("input", () => {
-				out.setText(`${slider.value}%`);
-				this.applyWidth(Number(slider.value));
+			field.value = String(this.plugin.widthPct(this.dashId));
+			w.createSpan({ cls: "sd-muted", text: "%" });
+			const plus = w.createEl("button", { cls: "sd-step", text: "+", attr: { "aria-label": "Wider" } });
+			// type a number and press Enter (or click away); nothing changes while you type
+			field.addEventListener("change", () => {
+				const n = Number(field.value.replace(/[^0-9]/g, ""));
+				if (Number.isFinite(n) && n > 0) commit(n);
+				else field.value = String(this.plugin.widthPct(this.dashId));
 			});
-			slider.addEventListener("change", () => void this.plugin.setWidthPct(this.dashId, Number(slider.value)));
+			field.addEventListener("keydown", (e) => {
+				if (e.key === "Escape") field.value = String(this.plugin.widthPct(this.dashId));
+			});
+			minus.addEventListener("click", () => commit(this.plugin.widthPct(this.dashId) - 5));
+			plus.addEventListener("click", () => commit(this.plugin.widthPct(this.dashId) + 5));
 			const b = bar.createEl("button", { cls: "sd-link sd-customize" });
 			setIcon(b.createSpan("sd-customize-icon"), "layout-dashboard");
 			b.createSpan({ text: "Customize layout" });
@@ -193,20 +210,37 @@ export class DashboardBlock extends MarkdownRenderChild {
 
 	private renderEditBar(el: HTMLElement, sec: Section, layout: Layout): void {
 		const hidden = layout.hidden.includes(sec);
-		const half = layout.half.includes(sec);
+		const span = layout.spans[sec];
 		const bar = el.createDiv("sd-edit-bar");
 
 		const handle = bar.createSpan({ cls: "sd-grip", attr: { draggable: "true", title: "Drag to move" } });
 		setIcon(handle, "grip-vertical");
 		handle.addEventListener("dragstart", (e) => {
 			this.dragging = sec;
+			window.setTimeout(() => el.addClass("is-dragging"), 0);
 			if (e.dataTransfer) {
 				e.dataTransfer.setData("text/plain", sec);
 				e.dataTransfer.effectAllowed = "move";
 			}
 		});
-		handle.addEventListener("dragend", () => (this.dragging = null));
+		handle.addEventListener("dragend", () => {
+			this.dragging = null;
+			el.removeClass("is-dragging");
+		});
 		bar.createSpan({ cls: "sd-edit-name", text: SECTION_NAMES[sec] + (hidden ? " (hidden)" : "") });
+
+		const sizes = bar.createDiv({ cls: "sd-sizes", attr: { role: "group", "aria-label": "Block width" } });
+		for (const [n, label] of [[4, "⅓"], [6, "½"], [8, "⅔"], [12, "Full"]] as [number, string][]) {
+			const b = sizes.createEl("button", {
+				cls: "sd-size" + (span === n ? " is-on" : ""),
+				text: label,
+				attr: { title: `Width: ${label}`, "aria-pressed": String(span === n) },
+			});
+			b.addEventListener("click", () => {
+				this.justChanged = sec;
+				this.change((l) => setSpan(l, sec, n));
+			});
+		}
 
 		const btns = bar.createDiv("sd-edit-btns");
 		const mk = (icon: string, label: string, fn: () => void) => {
@@ -214,11 +248,14 @@ export class DashboardBlock extends MarkdownRenderChild {
 			setIcon(b, icon);
 			b.addEventListener("click", fn);
 		};
-		mk("chevron-up", "Move up", () => this.change((l) => moveSection(l, sec, -1)));
-		mk("chevron-down", "Move down", () => this.change((l) => moveSection(l, sec, 1)));
-		mk(half ? "rectangle-horizontal" : "columns-2", half ? "Make full width" : "Make half width", () =>
-			this.change((l) => toggleHalf(l, sec))
-		);
+		mk("chevron-up", "Move up", () => {
+			this.justChanged = sec;
+			this.change((l) => moveSection(l, sec, -1));
+		});
+		mk("chevron-down", "Move down", () => {
+			this.justChanged = sec;
+			this.change((l) => moveSection(l, sec, 1));
+		});
 		mk(hidden ? "eye" : "eye-off", hidden ? "Show" : "Hide", () => this.change((l) => toggleHidden(l, sec)));
 
 		el.addEventListener("dragover", (e) => {
@@ -233,7 +270,42 @@ export class DashboardBlock extends MarkdownRenderChild {
 			el.removeClass("is-drop");
 			const from = this.dragging;
 			this.dragging = null;
-			if (from && from !== sec) this.change((l) => moveTo(l, from, sec));
+			if (from && from !== sec) {
+				this.justChanged = from;
+				this.change((l) => moveTo(l, from, sec));
+			}
+		});
+
+		// drag the right edge to resize; snaps to thirds, halves, two thirds, full
+		const grip = el.createDiv({ cls: "sd-resize", attr: { title: "Drag to resize", "aria-label": "Resize block" } });
+		const badge = grip.createSpan("sd-resize-badge");
+		grip.addEventListener("pointerdown", (e) => {
+			e.preventDefault();
+			grip.setPointerCapture(e.pointerId);
+			const rootW = this.containerEl.clientWidth;
+			const left = el.getBoundingClientRect().left;
+			let chosen = layout.spans[sec];
+			el.addClass("is-resizing");
+			const move = (ev: PointerEvent) => {
+				const cols = ((ev.clientX - left) / rootW) * 12;
+				chosen = snapSpanLocal(cols);
+				el.style.setProperty("--span", String(chosen));
+				badge.setText(`${Math.round((chosen / 12) * 100)}%`);
+			};
+			const up = () => {
+				grip.removeEventListener("pointermove", move);
+				grip.removeEventListener("pointerup", up);
+				grip.removeEventListener("pointercancel", up);
+				el.removeClass("is-resizing");
+				if (chosen !== layout.spans[sec]) {
+					this.justChanged = sec;
+					this.change((l) => setSpan(l, sec, chosen));
+				}
+			};
+			grip.addEventListener("pointermove", move);
+			grip.addEventListener("pointerup", up);
+			grip.addEventListener("pointercancel", up);
+			move(e);
 		});
 	}
 
@@ -284,6 +356,7 @@ export class DashboardBlock extends MarkdownRenderChild {
 
 	private render(): void {
 		const root = this.containerEl;
+		const before = this.editing ? this.sectionRects() : null;
 		root.empty();
 		root.addClass("sd-root");
 		root.toggleClass("sd-full", this.full);
@@ -306,10 +379,11 @@ export class DashboardBlock extends MarkdownRenderChild {
 			const el = root.createDiv({
 				cls:
 					`sd-section sd-${sec}` +
-					(layout?.half.includes(sec) ? " sd-half" : "") +
 					(layout && this.editing ? " is-editing" : "") +
 					(hidden ? " is-hidden" : ""),
 			});
+			el.dataset.sec = sec;
+			if (layout) el.style.setProperty("--span", String(layout.spans[sec]));
 			if (layout && this.editing) this.renderEditBar(el, sec, layout);
 			if (hidden) continue;
 			switch (sec) {
@@ -337,6 +411,50 @@ export class DashboardBlock extends MarkdownRenderChild {
 			}
 		}
 		this.animate = false;
+		if (before) this.playMoves(before);
+		this.justChanged = null;
+	}
+
+	private sectionRects(): Map<string, DOMRect> {
+		const m = new Map<string, DOMRect>();
+		this.containerEl.querySelectorAll<HTMLElement>(":scope > .sd-section").forEach((s) => {
+			if (s.dataset.sec) m.set(s.dataset.sec, s.getBoundingClientRect());
+		});
+		return m;
+	}
+
+	/** FLIP: slide and stretch each block from where it was to where it is now. */
+	private playMoves(before: Map<string, DOMRect>): void {
+		if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+		this.containerEl.querySelectorAll<HTMLElement>(":scope > .sd-section").forEach((s) => {
+			const key = s.dataset.sec;
+			const old = key ? before.get(key) : undefined;
+			if (!key || !old || typeof s.animate !== "function") return;
+			const now = s.getBoundingClientRect();
+			const dx = old.left - now.left;
+			const dy = old.top - now.top;
+			const sx = now.width ? old.width / now.width : 1;
+			if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01) return;
+			s.animate(
+				[
+					{ transform: `translate(${dx}px, ${dy}px) scaleX(${sx})`, transformOrigin: "0 0" },
+					{ transform: "none", transformOrigin: "0 0" },
+				],
+				{ duration: 360, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
+			);
+		});
+		const moved = this.justChanged
+			? this.containerEl.querySelector<HTMLElement>(`:scope > .sd-section[data-sec="${this.justChanged}"]`)
+			: null;
+		if (moved && typeof moved.animate === "function") {
+			moved.animate(
+				[
+					{ boxShadow: "0 0 0 0 hsl(217 91% 62% / 0.55)" },
+					{ boxShadow: "0 0 0 10px hsl(217 91% 62% / 0)" },
+				],
+				{ duration: 600, easing: "ease-out" }
+			);
+		}
 	}
 
 	// ----- hero: ring, greeting, compact clock and the round start/stop button -----

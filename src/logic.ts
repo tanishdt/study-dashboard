@@ -191,7 +191,27 @@ export function resolveLayout(saved?: Partial<Layout>): Layout {
 	if (saved?.half) {
 		for (const s of added) if (DEFAULT_HALF.includes(s) && !half.includes(s)) half.push(s);
 	}
-	return { order, hidden, half };
+	const spans = {} as Record<Section, number>;
+	for (const s of ALL_SECTIONS) {
+		const own = saved?.spans?.[s];
+		spans[s] = own !== undefined ? snapSpan(own) : half.includes(s) ? 6 : 12;
+	}
+	return { order, hidden, half: ALL_SECTIONS.filter((s) => spans[s] === 6 && order.includes(s)), spans };
+}
+
+/** Sizes a block can take, in twelfths of the row. */
+export const SPAN_CHOICES = [3, 4, 6, 8, 9, 12];
+
+export function snapSpan(n: number): number {
+	let best = 12;
+	for (const c of SPAN_CHOICES) if (Math.abs(c - n) < Math.abs(best - n)) best = c;
+	return best;
+}
+
+export function setSpan(l: Layout, s: Section, n: number): Layout {
+	const span = snapSpan(n);
+	const spans = { ...l.spans, [s]: span };
+	return { ...l, spans, half: ALL_SECTIONS.filter((x) => spans[x] === 6) };
 }
 
 /** Move one step up or down, jumping over hidden sections. */
@@ -225,7 +245,7 @@ export function toggleHidden(l: Layout, s: Section): Layout {
 }
 
 export function toggleHalf(l: Layout, s: Section): Layout {
-	return { ...l, half: toggle(l.half, s) };
+	return setSpan(l, s, l.spans[s] === 6 ? 12 : 6);
 }
 
 // ---- CSV export ----

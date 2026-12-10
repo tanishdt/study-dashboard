@@ -30,8 +30,8 @@
 	min-width: 0;
 }
 @container sd (min-width: 780px) {
-	.sd-root.sd-full > .sd-section.sd-half {
-		grid-column: span 6;
+	.sd-root.sd-full > .sd-section {
+		grid-column: span var(--span, 12);
 	}
 }
 
@@ -301,8 +301,15 @@
 	margin-right: auto;
 	color: var(--text-muted);
 }
-.sd-width-slider {
-	width: 110px;
+.sd-width-input {
+	width: 4ch;
+	text-align: center;
+	padding: 2px 4px;
+}
+.sd-step {
+	min-width: 26px;
+	padding: 0 6px;
+	line-height: 1.4;
 }
 .sd-width-val {
 	min-width: 3ch;
@@ -983,5 +990,119 @@ body.is-mobile .sd-tile-edit {
 @container sd (max-width: 779px) {
 	.sd-edit-btns button[aria-label^="Make"] {
 		display: none; /* half width only matters on wide screens */
+	}
+}
+
+/* ---------- layout editing: motion, sizes, resize handle ---------- */
+.sd-section.is-editing {
+	position: relative;
+	transition: border-color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease, transform 0.2s ease;
+}
+.sd-section.is-editing:hover {
+	border-color: var(--text-faint);
+}
+.sd-section.is-dragging {
+	opacity: 0.45;
+	transform: scale(0.97);
+}
+.sd-section.is-editing.is-drop {
+	transform: scale(1.015);
+}
+.sd-root.sd-full .sd-edit-bar {
+	animation: sd-slide-in 0.28s ease both;
+}
+@keyframes sd-slide-in {
+	from {
+		opacity: 0;
+		transform: translateY(-6px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+.sd-sizes {
+	display: inline-flex;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s, 6px);
+	overflow: hidden;
+}
+.sd-size {
+	all: unset;
+	cursor: pointer;
+	padding: 2px 8px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	transition: background-color 0.15s ease, color 0.15s ease;
+}
+.sd-size:hover {
+	background: var(--background-modifier-hover);
+}
+.sd-size.is-on {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+.sd-resize {
+	display: none;
+	position: absolute;
+	top: 0;
+	right: -7px;
+	bottom: 0;
+	width: 14px;
+	cursor: ew-resize;
+	touch-action: none;
+	z-index: 5;
+}
+.sd-resize::after {
+	content: "";
+	position: absolute;
+	top: 50%;
+	left: 4px;
+	width: 5px;
+	height: 44px;
+	transform: translateY(-50%);
+	border-radius: 3px;
+	background: var(--text-faint);
+	transition: background-color 0.15s ease, height 0.15s ease;
+}
+.sd-resize:hover::after,
+.sd-section.is-resizing .sd-resize::after {
+	background: var(--interactive-accent);
+	height: 64px;
+}
+.sd-resize-badge {
+	display: none;
+	position: absolute;
+	top: 8px;
+	right: 12px;
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
+.sd-section.is-resizing .sd-resize-badge {
+	display: block;
+}
+.sd-section.is-resizing {
+	user-select: none;
+}
+@container sd (min-width: 780px) {
+	.sd-root.sd-full .sd-section.is-editing > .sd-resize {
+		display: block;
+	}
+}
+@container sd (max-width: 779px) {
+	.sd-sizes {
+		display: none; /* block widths only matter on wide screens */
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.sd-root.sd-full .sd-edit-bar {
+		animation: none;
+	}
+	.sd-section.is-editing {
+		transition: none;
 	}
 }

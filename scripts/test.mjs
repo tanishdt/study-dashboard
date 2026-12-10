@@ -372,4 +372,25 @@ test("CSV export quotes commas, quotes and newlines; running sessions have no en
 	assert.ok(csv.endsWith("\n"));
 });
 
+test("layout: block sizes snap to allowed widths and stay in sync with half", () => {
+	let l = logic.resolveLayout(undefined);
+	assert.equal(l.spans.graph, 6);
+	assert.equal(l.spans.sessions, 12);
+	l = logic.setSpan(l, "sessions", 7); // between 6 and 8, nearest is 6 or 8
+	assert.ok([6, 8].includes(l.spans.sessions));
+	l = logic.setSpan(l, "stats", 5);
+	assert.ok([4, 6].includes(l.spans.stats));
+	l = logic.setSpan(l, "stats", 100);
+	assert.equal(l.spans.stats, 12);
+	l = logic.setSpan(l, "stats", 4);
+	assert.equal(l.spans.stats, 4);
+	assert.ok(!l.half.includes("stats"));
+	l = logic.setSpan(l, "stats", 6);
+	assert.ok(l.half.includes("stats"));
+	// saved layouts round-trip, and old ones without spans fall back to half
+	const re = logic.resolveLayout(l);
+	assert.deepEqual(re.spans, l.spans);
+	assert.equal(logic.resolveLayout({ half: ["heatmap"] }).spans.heatmap, 6);
+});
+
 console.log(`\n${passed} passed`);

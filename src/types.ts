@@ -17,6 +17,8 @@ export interface Layout {
 	hidden: Section[];
 	/** Sections shown at half width on wide screens (side by side). */
 	half: Section[];
+	/** Width of each section on wide screens, in twelfths of the row (3, 4, 6, 8, 9 or 12). */
+	spans: Record<Section, number>;
 }
 
 export interface DashboardInfo {
