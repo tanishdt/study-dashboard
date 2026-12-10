@@ -1106,3 +1106,27 @@ body.is-mobile .sd-tile-edit {
 		transition: none;
 	}
 }
+
+.sd-combo-caret {
+	all: unset;
+	position: absolute;
+	right: 8px;
+	top: 50%;
+	transform: translateY(-50%);
+	display: inline-flex;
+	padding: 4px;
+	color: var(--text-muted);
+	cursor: pointer;
+	border-radius: var(--radius-s, 6px);
+}
+.sd-combo-caret:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+.sd-combo-caret svg {
+	width: 16px;
+	height: 16px;
+}
+.sd-combo-input {
+	padding-right: 32px;
+}

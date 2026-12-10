@@ -579,12 +579,20 @@ export class DashboardBlock extends MarkdownRenderChild {
 		input.setAttribute("role", "combobox");
 		input.setAttribute("aria-expanded", "false");
 		input.autocomplete = "off";
+		const caret = wrap.createEl("button", {
+			cls: "sd-combo-caret",
+			attr: { type: "button", "aria-label": "Show all subjects", tabindex: "-1" },
+		});
+		setIcon(caret, "chevron-down");
 		const list = wrap.createDiv("sd-combo-list");
 		list.hide();
 		let active = -1;
+		// false until the user types: then the whole list is shown, not just the current subject
+		let filtering = false;
 		let options: { label: string; value: string; isNew: boolean }[] = [];
 
 		const choose = (value: string) => {
+			filtering = false;
 			this.draftSubject = value;
 			input.value = value;
 			dot.style.background = subjectColor(value);
@@ -610,27 +618,45 @@ export class DashboardBlock extends MarkdownRenderChild {
 			});
 		};
 		const open = () => {
-			const q = input.value.trim().toLowerCase();
+			const q = filtering ? input.value.trim().toLowerCase() : "";
 			options = subjects
 				.filter((s) => !q || s.toLowerCase().includes(q))
 				.map((s) => ({ label: s, value: s, isNew: false }));
-			const typed = input.value.trim();
+			const typed = filtering ? input.value.trim() : "";
 			if (typed && !subjects.some((s) => s.toLowerCase() === typed.toLowerCase())) {
 				options.push({ label: `Add “${typed}”`, value: typed, isNew: true });
 			}
 			if (!q) options.unshift({ label: NO_SUBJECT, value: "", isNew: false });
 			if (options.length === 0) return close();
+			if (!filtering) active = options.findIndex((o) => o.value === this.draftSubject);
 			active = Math.min(active, options.length - 1);
 			paint();
+			list.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
 			list.show();
 			input.setAttribute("aria-expanded", "true");
 		};
 
 		input.addEventListener("focus", () => {
+			filtering = false;
 			input.select();
 			open();
 		});
+		// clicking a box that already has focus (after a pick or Escape) shows the full list again
+		input.addEventListener("click", () => {
+			if (!list.isShown()) {
+				filtering = false;
+				open();
+			}
+		});
+		caret.addEventListener("pointerdown", (e) => {
+			e.preventDefault();
+			if (list.isShown()) return close();
+			filtering = false;
+			input.focus();
+			open();
+		});
 		input.addEventListener("input", () => {
+			filtering = true;
 			this.draftSubject = input.value.trim();
 			dot.style.background = subjectColor(this.draftSubject);
 			active = -1;
@@ -639,7 +665,10 @@ export class DashboardBlock extends MarkdownRenderChild {
 		input.addEventListener("keydown", (e) => {
 			if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 				e.preventDefault();
-				if (list.isShown() === false) open();
+				if (!list.isShown()) {
+					filtering = false;
+					open();
+				}
 				const n = options.length;
 				if (n === 0) return;
 				active = (active + (e.key === "ArrowDown" ? 1 : -1) + n) % n;

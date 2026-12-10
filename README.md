@@ -324,7 +324,7 @@ No. Your sessions are normal notes in your vault and stay there.
 - **Click the ring** (or the *Goal 2h/day · change* link next to it) to set the goal for this dashboard, in minutes. `0` turns the goal and the ring off. Each dashboard has its own goal, so CFA can aim for 3 hours while a lighter course aims for 1.
 - The line under the dashboard name tells you where you stand: how much is left to reach your goal, that you reached it, that you are currently studying, or a nudge to keep your streak going.
 - The **clock** and the round **play/stop button** sit at the top right. The clock shows the session number (Session 1, 2, 3...) and counts up live while you study. A red dot pulses while a session is running, and the card turns green.
-- Below them: when idle, the **subject box** (with a colored dot) and an optional **note** field. Click the subject box and type to search your subjects, use the arrow keys and Enter (or tap) to pick one. If what you typed is new, choose *Add “your text”* and it is saved to your list when you start the session. While running, you see the subject, the note, and an **Edit start time** link.
+- Below them: when idle, the **subject box** (with a colored dot) and an optional **note** field. Click the subject box (or its arrow) to see all your subjects, and keep typing to narrow the list; use the arrow keys and Enter (or tap) to pick one. If what you typed is new, choose *Add “your text”* and it is saved to your list when you start the session. While running, you see the subject, the note, and an **Edit start time** link.
 
 #### Stat tiles
 
