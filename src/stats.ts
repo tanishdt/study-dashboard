@@ -101,12 +101,20 @@ export interface SubjectRow {
 	sessions: number;
 }
 
-export function subjectBreakdown(sessions: S[], from: Date | null, now: Date): SubjectRow[] {
+export function subjectBreakdown(
+	sessions: S[],
+	from: Date | null,
+	now: Date,
+	/** Exclusive upper day: sessions that started on or after this day are left out. */
+	to: Date | null = null
+): SubjectRow[] {
 	const f = from ? dayKey(from) : "";
+	const u = to ? dayKey(to) : "";
 	const map = new Map<string, { ms: number; days: Set<string>; sessions: number }>();
 	for (const s of sessions) {
 		const k = dayKey(s.start);
 		if (k < f) continue;
+		if (u && k >= u) continue;
 		const name = s.subject.trim() || NO_SUBJECT;
 		const row = map.get(name) ?? { ms: 0, days: new Set<string>(), sessions: 0 };
 		row.ms += sessionMs(s, now);

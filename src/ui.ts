@@ -4,6 +4,7 @@ import type { Layout, Section, Session } from "./types";
 import { NO_SUBJECT } from "./types";
 import {
 	addDays,
+	startOfDay,
 	dayKey,
 	daySubjectMs,
 	formatClock,
@@ -24,7 +25,7 @@ import {
 import { moveSection, moveTo, setSpan, toggleHidden } from "./logic";
 import { ConfirmModal, DataModal, EditSessionModal, PromptModal, SubjectsModal } from "./modals";
 
-type Range = "week" | "month" | "all";
+type Range = "today" | "yesterday" | "week" | "month" | "all";
 type GraphDays = 7 | 14 | 30;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -68,7 +69,7 @@ function dateFromKey(key: string): Date {
 }
 
 export class DashboardBlock extends MarkdownRenderChild {
-	private range: Range = "month";
+	private range: Range = "today";
 	private graphDays: GraphDays = 14;
 	private showAll = false;
 	private clockEl: HTMLElement | null = null;
@@ -889,6 +890,8 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const right = head.createDiv("sd-head-actions");
 		const seg = right.createDiv("sd-seg");
 		for (const [key, label] of [
+			["today", "Today"],
+			["yesterday", "Yesterday"],
 			["week", "Week"],
 			["month", "Month"],
 			["all", "All"],
@@ -903,15 +906,23 @@ export class DashboardBlock extends MarkdownRenderChild {
 		setIcon(manage, "settings");
 		manage.addEventListener("click", () => new SubjectsModal(this.plugin.app, this.plugin, this.dashId).open());
 
-		const from =
-			this.range === "week"
-				? startOfWeek(now, this.plugin.settings.weekStart)
-				: this.range === "month"
-					? new Date(now.getFullYear(), now.getMonth(), 1)
-					: null;
-		const rows = subjectBreakdown(all, from, now);
+		const today0 = startOfDay(now);
+		const yesterday0 = addDays(today0, -1);
+		let from: Date | null = null;
+		let to: Date | null = null;
+		if (this.range === "today") from = today0;
+		else if (this.range === "yesterday") {
+			from = yesterday0;
+			to = today0;
+		} else if (this.range === "week") from = startOfWeek(now, this.plugin.settings.weekStart);
+		else if (this.range === "month") from = new Date(now.getFullYear(), now.getMonth(), 1);
+		const dayView = this.range === "today" || this.range === "yesterday";
+		const rows = subjectBreakdown(all, from, now, to);
 		if (rows.length === 0) {
-			card.createDiv({ cls: "sd-empty", text: "No sessions in this period yet." });
+			card.createDiv({
+				cls: "sd-empty",
+				text: dayView ? `Nothing logged ${this.range} yet.` : "No sessions in this period yet.",
+			});
 			return;
 		}
 		const total = rows.reduce((a, r) => a + r.ms, 0) || 1;
@@ -928,7 +939,9 @@ export class DashboardBlock extends MarkdownRenderChild {
 			name.createSpan({ text: r.subject });
 			name.createSpan({
 				cls: "sd-muted",
-				text: ` · ${r.days} day${r.days === 1 ? "" : "s"} · ${Math.round((r.ms / total) * 100)}%`,
+				text: dayView
+					? ` · ${r.sessions} session${r.sessions === 1 ? "" : "s"} · ${Math.round((r.ms / total) * 100)}%`
+					: ` · ${r.days} day${r.days === 1 ? "" : "s"} · ${Math.round((r.ms / total) * 100)}%`,
 			});
 			row.createDiv({ cls: "sd-subj-time", text: formatDuration(r.ms) });
 			const track = row.createDiv("sd-subj-bar");

@@ -393,4 +393,17 @@ test("layout: block sizes snap to allowed widths and stay in sync with half", ()
 	assert.equal(logic.resolveLayout({ half: ["heatmap"] }).spans.heatmap, 6);
 });
 
+test("subject breakdown: today and yesterday windows", () => {
+	const now = new Date(2026, 11, 11, 15, 0);
+	const mk = (d, h, subject, mins) => ({ start: new Date(2026, 11, d, h, 0), end: new Date(2026, 11, d, h, mins), subject, note: "", session: 1, edited: false });
+	const list = [mk(11, 9, "Quants", 60), mk(11, 11, "Quants", 30), mk(11, 13, "Ethics", 15), mk(10, 9, "Equity", 45), mk(9, 9, "Equity", 20)];
+	const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+	const t0 = startOfDay(now), y0 = new Date(2026, 11, 10);
+	const today = stats.subjectBreakdown(list, t0, now);
+	assert.deepEqual(today.map((r) => [r.subject, r.ms / 60000, r.sessions]), [["Quants", 90, 2], ["Ethics", 15, 1]]);
+	const yest = stats.subjectBreakdown(list, y0, now, t0);
+	assert.deepEqual(yest.map((r) => [r.subject, r.ms / 60000]), [["Equity", 45]]);
+	assert.equal(stats.subjectBreakdown(list, null, now).length, 3);
+});
+
 console.log(`\n${passed} passed`);

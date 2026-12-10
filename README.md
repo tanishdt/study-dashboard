@@ -32,7 +32,7 @@ The top card is where you log time.
 ![Stacked study-time graph with a dashed goal line, next to the by-subject breakdown](docs/shot-graph.png)
 
 - The **Study time** graph shows the last 7, 14 or 30 days. Each bar is **stacked by subject** in that subject's color, and the dashed green line is your daily goal. Hover (or tap) a bar for that day's details.
-- **By subject** ranks your subjects by time with the number of days you studied each one and its share of the total. Switch between **Week**, **Month** and **All**. The gear opens subject management.
+- **By subject** ranks your subjects by time with the number of days you studied each one and its share of the total. Switch between **Today** (the default), **Yesterday**, **Week**, **Month** and **All**. Today and Yesterday show how many sessions each subject had. The gear opens subject management.
 - Both are interactive: click a bar or a subject and the session list below narrows to it (see [Filtering](#clicking-to-filter)).
 
 ### Spot your consistency
