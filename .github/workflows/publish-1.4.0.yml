@@ -1,0 +1,56 @@
+name: Publish Study Dashboard 1.4.0
+
+on:
+  push:
+    branches: ['release/1.4.0']
+    paths: ['.github/workflows/publish-1.4.0.yml']
+
+concurrency:
+  group: publish-study-dashboard-1.4.0
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SOURCE: d26dd7aade0655c7c20c32d2806150934a6eebf5
+      VERSION: '1.4.0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d26dd7aade0655c7c20c32d2806150934a6eebf5
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Test and build the exact source commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(node -p "require('./manifest.json').version")" = "$VERSION"
+          test "$(node -p "require('./package.json').version")" = "$VERSION"
+          npm ci
+          npm test
+          npm run build
+          for file in main.js manifest.json styles.css; do test -s "$file"; done
+          node --check main.js
+          sha256sum main.js manifest.json styles.css
+      - name: Create draft, verify all assets, and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A release for $VERSION already exists; not overwriting it." >&2
+            exit 1
+          fi
+          gh release create "$VERSION" main.js manifest.json styles.css \
+            --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --draft \
+            --title '1.4.0: Today and Yesterday in By subject' \
+            --notes 'The By subject card now includes Today (the default) and Yesterday. Both show time studied and session counts by subject. Week, Month, and All are still available.'
+          test "$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | sort | join(",")')" = 'main.js,manifest.json,styles.css'
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
