@@ -31,6 +31,11 @@ type GraphDays = 7 | 14 | 30;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const SESSIONS_SHOWN = 10;
 const HEATMAP_WEEKS = 26;
+const HEAT_LEGEND = [
+	["None", "No study time"], ["<25%", "Less than 25%"], ["25–49%", "25% to under 50%"],
+	["50–74%", "50% to under 75%"], ["75–99%", "75% to under 100%"],
+	["100%+", "Goal reached (100% or more)"],
+] as const;
 
 const SECTION_NAMES: Record<Section, string> = {
 	timer: "Timer",
@@ -71,6 +76,7 @@ function dateFromKey(key: string): Date {
 export class DashboardBlock extends MarkdownRenderChild {
 	private range: Range = "today";
 	private graphDays: GraphDays = 14;
+	private heatmapFocus: string | null = null;
 	private showAll = false;
 	private clockEl: HTMLElement | null = null;
 	private runningStart: Date | null = null;
@@ -889,6 +895,7 @@ export class DashboardBlock extends MarkdownRenderChild {
 
 		const right = head.createDiv("sd-head-actions");
 		const seg = right.createDiv("sd-seg");
+		let rangeLabel = "Today";
 		for (const [key, label] of [
 			["today", "Today"],
 			["yesterday", "Yesterday"],
@@ -896,7 +903,12 @@ export class DashboardBlock extends MarkdownRenderChild {
 			["month", "Month"],
 			["all", "All"],
 		] as [Range, string][]) {
-			const b = seg.createEl("button", { text: label, cls: this.range === key ? "is-active" : "" });
+			const active = this.range === key;
+			if (active) rangeLabel = label;
+			const b = seg.createEl("button", {
+				text: label, cls: active ? "is-active" : "",
+				attr: { type: "button", "aria-pressed": String(active) },
+			});
 			b.addEventListener("click", () => {
 				this.range = key;
 				this.render();
@@ -909,7 +921,7 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const today0 = startOfDay(now);
 		const yesterday0 = addDays(today0, -1);
 		let from: Date | null = null;
-		let to: Date | null = null;
+		let to = addDays(today0, 1);
 		if (this.range === "today") from = today0;
 		else if (this.range === "yesterday") {
 			from = yesterday0;
@@ -918,6 +930,10 @@ export class DashboardBlock extends MarkdownRenderChild {
 		else if (this.range === "month") from = new Date(now.getFullYear(), now.getMonth(), 1);
 		const dayView = this.range === "today" || this.range === "yesterday";
 		const rows = subjectBreakdown(all, from, now, to);
+		const total = rows.reduce((a, r) => a + r.ms, 0);
+		const summary = card.createDiv({ cls: "sd-subj-total", attr: { role: "status" } });
+		summary.createSpan({ cls: "sd-muted", text: rangeLabel === "All" ? "All-time total" : "Total · " + rangeLabel });
+		summary.createEl("strong", { text: formatDuration(total) });
 		if (rows.length === 0) {
 			card.createDiv({
 				cls: "sd-empty",
@@ -925,7 +941,7 @@ export class DashboardBlock extends MarkdownRenderChild {
 			});
 			return;
 		}
-		const total = rows.reduce((a, r) => a + r.ms, 0) || 1;
+		const denominator = total || 1;
 		const top = rows[0].ms || 1;
 		for (const r of rows) {
 			const color = labelColor(r.subject);
@@ -940,8 +956,8 @@ export class DashboardBlock extends MarkdownRenderChild {
 			name.createSpan({
 				cls: "sd-muted",
 				text: dayView
-					? ` · ${r.sessions} session${r.sessions === 1 ? "" : "s"} · ${Math.round((r.ms / total) * 100)}%`
-					: ` · ${r.days} day${r.days === 1 ? "" : "s"} · ${Math.round((r.ms / total) * 100)}%`,
+					? ` · ${r.sessions} session${r.sessions === 1 ? "" : "s"} · ${Math.round((r.ms / denominator) * 100)}%`
+					: ` · ${r.days} day${r.days === 1 ? "" : "s"} · ${Math.round((r.ms / denominator) * 100)}%`,
 			});
 			row.createDiv({ cls: "sd-subj-time", text: formatDuration(r.ms) });
 			const track = row.createDiv("sd-subj-bar");
@@ -972,41 +988,67 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const card = el.createDiv("sd-card");
 		const head = card.createDiv("sd-card-head");
 		let active = 0;
-		for (const [k, v] of totals) if (v > 0 && k >= dayKey(first)) active++;
+		for (const [k, v] of totals) if (v > 0 && k >= dayKey(first) && k <= todayKey) active++;
 		const box = head.createDiv();
 		box.createDiv({ cls: "sd-card-title", text: "Activity" });
 		box.createDiv({ cls: "sd-muted", text: `${active} active day${active === 1 ? "" : "s"} in the last ${HEATMAP_WEEKS} weeks` });
 
-		const grid = card.createDiv("sd-heat");
+		const reference = goalMin > 0 ? goalLabel(goalMin) + " daily goal" : "2h reference (daily goal off)";
+		box.createDiv({ cls: "sd-muted", text: "Colors show progress toward the " + reference + "." });
+		const grid = card.createDiv({ cls: "sd-heat", attr: { role: "group", "aria-label": "Daily study activity" } });
+		const cells: HTMLButtonElement[] = [];
 		for (let w = 0; w < HEATMAP_WEEKS; w++) {
 			for (let d = 0; d < 7; d++) {
 				const date = addDays(first, w * 7 + d);
 				const key = dayKey(date);
 				if (key > todayKey) {
-					grid.createDiv("sd-cell is-future");
+					grid.createDiv({ cls: "sd-cell is-future", attr: { "aria-hidden": "true" } });
 					continue;
 				}
 				const ms = totals.get(key) ?? 0;
-				const cell = grid.createDiv({
-					cls:
-						`sd-cell lv-${heatLevel(ms, goalMs)}` +
-						(key === todayKey ? " is-today" : "") +
+				const level = heatLevel(ms, goalMs);
+				const dateText = date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+				const label = dateText + " · " + formatDuration(ms) + " · " + HEAT_LEGEND[level][1];
+				const cell = grid.createEl("button", {
+					cls: "sd-cell lv-" + level + (key === todayKey ? " is-today" : "") +
 						(key === selectedDay ? " is-selected" : ""),
 					attr: {
-						role: "button",
-						title: `${date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" })} · ${formatDuration(ms)}`,
+						type: "button", title: label, "aria-label": label,
+						"aria-pressed": String(key === selectedDay),
+						tabindex: key === todayKey ? "0" : "-1",
 					},
 				});
-				cell.addEventListener("click", () =>
-					this.plugin.setFilter(this.dashId, { day: selectedDay === key ? null : key })
-				);
+				const index = cells.push(cell) - 1;
+				cell.addEventListener("focus", () => {
+					for (const item of cells) item.tabIndex = item === cell ? 0 : -1;
+				});
+				cell.addEventListener("keydown", (event) => {
+					const moves: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
+					const next = event.key === "Home" ? 0 : event.key === "End" ? cells.length - 1
+						: event.key in moves ? index + moves[event.key] : null;
+					if (next === null) return;
+					event.preventDefault();
+					cells[next]?.focus();
+				});
+				cell.addEventListener("click", () => {
+					this.heatmapFocus = cell.ownerDocument.activeElement === cell ? key : null;
+					this.plugin.setFilter(this.dashId, { day: selectedDay === key ? null : key });
+				});
+				if (this.heatmapFocus === key) {
+					this.heatmapFocus = null;
+					window.requestAnimationFrame(() => {
+						if (cell.isConnected && cell.ownerDocument.activeElement === cell.ownerDocument.body) cell.focus();
+					});
+				}
 			}
 		}
 
-		const legend = card.createDiv("sd-heat-legend");
-		legend.createSpan({ text: "Less" });
-		for (let i = 0; i <= 4; i++) legend.createSpan({ cls: `sd-cell lv-${i}` });
-		legend.createSpan({ text: "More" });
+		const legend = card.createDiv({ cls: "sd-heat-legend", attr: { "aria-label": "Study activity color key" } });
+		HEAT_LEGEND.forEach(([short, full], i) => {
+			const item = legend.createSpan({ cls: "sd-heat-key", attr: { title: full } });
+			item.createSpan({ cls: "sd-cell lv-" + i, attr: { "aria-hidden": "true" } });
+			item.createSpan({ text: short });
+		});
 	}
 
 	// ----- sessions, grouped by day, filtered by whatever you clicked -----

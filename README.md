@@ -32,14 +32,14 @@ The top card is where you log time.
 ![Stacked study-time graph with a dashed goal line, next to the by-subject breakdown](docs/shot-graph.png)
 
 - The **Study time** graph shows the last 7, 14 or 30 days. Each bar is **stacked by subject** in that subject's color, and the dashed green line is your daily goal. Hover (or tap) a bar for that day's details.
-- **By subject** ranks your subjects by time with the number of days you studied each one and its share of the total. Switch between **Today** (the default), **Yesterday**, **Week**, **Month** and **All**. Today and Yesterday show how many sessions each subject had. The gear opens subject management.
+- **By subject** ranks your subjects by time with the number of days you studied each one and its share of the total. Switch between **Today** (the default), **Yesterday**, **Week**, **Month** and **All**. The card shows the total study time for the selected range, even when no time was logged. Today and Yesterday also show how many sessions each subject had. The gear opens subject management.
 - Both are interactive: click a bar or a subject and the session list below narrows to it (see [Filtering](#clicking-to-filter)).
 
 ### Spot your consistency
 
 ![Activity heatmap with one square per day for the last 26 weeks](docs/shot-heatmap.png)
 
-The **Activity** heatmap has one square per day for the last 26 weeks, like a contribution calendar. The darker the green, the closer you got to your goal that day, and today has an outline. Hover for the day's total, click a square to list that day's sessions.
+The **Activity** heatmap has one square per day for the last 26 weeks, like a contribution calendar. It uses the same dark red, red, yellow, green and dark green palette as Productivity Dashboard. Color shows progress toward your study goal; days with no time logged are neutral. Today has an outline. Hover for the day's total, click or tap to list that day's sessions, or use the arrow keys and Enter.
 
 ### Review, edit and fix any session
 
@@ -345,14 +345,14 @@ No. Your sessions are normal notes in your vault and stay there.
 #### By subject
 
 - Colored bars ranking your subjects by time, with the number of days you studied each one and its share of the total.
-- Switch between **Week**, **Month** and **All**.
+- Switch between **Today**, **Yesterday**, **Week**, **Month** and **All**. The total follows the selected period.
 - Click a subject to filter the session list to it. Click again to clear.
 - The gear opens subject management.
 
 #### Activity heatmap
 
 - One square per day for the last 26 weeks, like a contribution calendar.
-- The darker the green, the closer you got to your daily goal (the four shades are roughly under 25%, 25–50%, 50–100% and goal reached).
+- Dark red through dark green shows daily goal progress: under 25%, 25% to under 50%, 50% to under 75%, 75% to under 100%, and 100% or more. No study time is neutral; if the goal is disabled, the chart uses a labeled two-hour reference.
 - Today has an outline. Hover for the date and time studied, click to filter the session list to that day.
 
 #### Sessions

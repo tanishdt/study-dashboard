@@ -664,6 +664,15 @@
 	transition: width 0.4s ease;
 }
 
+.sd-subj-total {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 8px;
+	font-variant-numeric: tabular-nums;
+}
+
 /* ---------- heatmap ---------- */
 .sd-heat {
 	display: grid;
@@ -683,17 +692,30 @@
 	background: transparent;
 	cursor: default;
 }
-.sd-cell.lv-1 {
-	background: hsl(var(--sd-green) / 0.3);
+/* Match Productivity Dashboard’s five-color rating palette. */
+.sd-cell.lv-1 { --sd-cell-color: hsl(0 72% 34%); }
+.sd-cell.lv-2 { --sd-cell-color: hsl(4 80% 58%); }
+.sd-cell.lv-3 { --sd-cell-color: hsl(45 93% 50%); }
+.sd-cell.lv-4 { --sd-cell-color: hsl(142 65% 42%); }
+.sd-cell.lv-5 { --sd-cell-color: hsl(152 72% 24%); }
+.sd-cell[class*="lv-"],
+.sd-heat > button.sd-cell,
+.sd-heat > button.sd-cell:is(:hover,:active) {
+	background: var(--sd-cell-color, var(--background-modifier-border));
 }
-.sd-cell.lv-2 {
-	background: hsl(var(--sd-green) / 0.55);
+.sd-heat > button.sd-cell {
+	padding: 0;
+	border: 0;
+	height: auto;
+	width: 100%;
+	min-width: 0;
+	min-height: 0;
+	box-shadow: none;
 }
-.sd-cell.lv-3 {
-	background: hsl(var(--sd-green) / 0.8);
-}
-.sd-cell.lv-4 {
-	background: hsl(var(--sd-green));
+.sd-heat button.sd-cell:focus-visible {
+	outline: 2px solid var(--text-accent);
+	outline-offset: 1px;
+	z-index: 1;
 }
 .sd-cell.is-today {
 	outline: 2px solid var(--text-muted);
@@ -703,17 +725,24 @@
 	outline: 2px solid hsl(var(--sd-blue));
 	outline-offset: 1px;
 }
-.sd-cell:not(.is-future):hover {
+.sd-heat button.sd-cell:hover {
 	transform: scale(1.25);
 }
 .sd-heat-legend {
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
-	gap: 4px;
+	flex-wrap: wrap;
+	gap: 4px 9px;
 	margin-top: 8px;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+}
+.sd-heat-key {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	white-space: nowrap;
 }
 .sd-heat-legend .sd-cell {
 	width: 12px;

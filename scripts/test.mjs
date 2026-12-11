@@ -313,9 +313,10 @@ test("heatmap levels follow the daily goal", () => {
 	assert.equal(stats.heatLevel(0, goal), 0);
 	assert.equal(stats.heatLevel(10 * 60000, goal), 1);
 	assert.equal(stats.heatLevel(45 * 60000, goal), 2);
-	assert.equal(stats.heatLevel(90 * 60000, goal), 3);
-	assert.equal(stats.heatLevel(2 * HOUR, goal), 4);
-	assert.equal(stats.heatLevel(5 * HOUR, goal), 4);
+	assert.equal(stats.heatLevel(60 * 60000, goal), 3);
+	assert.equal(stats.heatLevel(90 * 60000, goal), 4);
+	assert.equal(stats.heatLevel(2 * HOUR, goal), 5);
+	assert.equal(stats.heatLevel(5 * HOUR, goal), 5);
 });
 
 

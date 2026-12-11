@@ -221,12 +221,13 @@ export function pctChange(cur: number, prev: number): number | null {
 	return Math.round(((cur - prev) / prev) * 100);
 }
 
-/** 0 = nothing, 1..4 = share of the daily goal reached. */
-export function heatLevel(ms: number, goalMs: number): 0 | 1 | 2 | 3 | 4 {
+/** 0 = nothing, 1..5 = share of the daily goal reached. */
+export function heatLevel(ms: number, goalMs: number): 0 | 1 | 2 | 3 | 4 | 5 {
 	if (ms <= 0) return 0;
 	const r = ms / Math.max(1, goalMs);
 	if (r < 0.25) return 1;
 	if (r < 0.5) return 2;
-	if (r < 1) return 3;
-	return 4;
+	if (r < 0.75) return 3;
+	if (r < 1) return 4;
+	return 5;
 }

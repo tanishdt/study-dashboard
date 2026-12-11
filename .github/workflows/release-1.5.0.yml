@@ -1,0 +1,41 @@
+name: Publish Study Dashboard 1.5.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.5.0.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: study-dashboard-release-1.5.0
+
+jobs:
+  release:
+    if: github.repository == 'tanishdt/study-dashboard' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify, test and build
+        run: |
+          node -e 'const m = require("./manifest.json"); if (m.id !== "study-dashboard" || m.version !== "1.5.0") process.exit(1)'
+          npm ci
+          npm test
+          npm run build
+          test -s main.js
+          test -s styles.css
+      - name: Publish the BRAT-ready release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view 1.5.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Version 1.5.0 is already published; no changes made."
+            exit 0
+          fi
+          gh release create 1.5.0 main.js manifest.json styles.css \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Study Dashboard 1.5.0" --latest \
+            --notes "By subject now shows total study time for Today, Yesterday, Week, Month or All. Activity uses Productivity Dashboard’s dark red to dark green palette with a daily goal legend and keyboard navigation. Install or update through BRAT."
