@@ -231,3 +231,38 @@ export function heatLevel(ms: number, goalMs: number): 0 | 1 | 2 | 3 | 4 | 5 {
 	if (r < 1) return 4;
 	return 5;
 }
+
+/** The last recorded recurring goal in force on a local calendar day. */
+export function goalOnOrBefore(history: Record<string, number> | undefined, key: string): number | null {
+	let last = "";
+	let minutes: number | null = null;
+	for (const [date, goal] of Object.entries(history ?? {})) {
+		if (date <= key && date > last && isGoalMinutes(goal)) {
+			last = date;
+			minutes = goal;
+		}
+	}
+	return minutes;
+}
+
+export function isGoalMinutes(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** Zero is a saved day off; null means no historical goal is known. */
+export function goalForDay(
+	key: string,
+	daily: Record<string, number> | undefined,
+	dashboard: Record<string, number> | undefined,
+	global: Record<string, number>,
+): number | null {
+	const oneDay = daily?.[key];
+	return isGoalMinutes(oneDay) ? oneDay : goalOnOrBefore(dashboard, key) ?? goalOnOrBefore(global, key);
+}
+
+export function dailyGoalProgress(ms: number, goalMinutes: number | null) {
+	if (!goalMinutes || goalMinutes < 0) return { level: 0, percent: null } as const;
+	const goalMs = goalMinutes * 60000;
+	// Truncate to a decimal so an unmet target does not display as 100%.
+	return { level: heatLevel(ms, goalMs), percent: Math.floor((ms / goalMs) * 1000) / 10 };
+}

@@ -9,7 +9,7 @@ import {
 	daySubjectMs,
 	formatClock,
 	formatDuration,
-	heatLevel,
+	dailyGoalProgress,
 	labelColor,
 	lastNDays,
 	monthToDate,
@@ -469,7 +469,7 @@ export class DashboardBlock extends MarkdownRenderChild {
 	private renderTimer(el: HTMLElement, running: Session | null, all: Session[], now: Date): void {
 		const settings = this.plugin.settings;
 		const dash = this.plugin.getDashboard(this.dashId);
-		const goalMs = this.plugin.goalMinutes(this.dashId) * 60000;
+		const goalMs = (this.plugin.goalMinutes(this.dashId, dayKey(now)) ?? 0) * 60000;
 		const totals = totalsByDay(all, now);
 		const todayMs = totals.get(dayKey(now)) ?? 0;
 		const { current } = streaks(totals, now, this.plugin.streakMinutes(this.dashId) * 60000);
@@ -502,7 +502,7 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const sub = text.createDiv({ cls: "sd-sub", text: summary });
 		const goalLink = sub.createEl("button", {
 			cls: "sd-link sd-goal-link",
-			text: goalMs > 0 ? `Goal ${goalLabel(goalMs / 60000)}/day · change` : "Set a daily goal",
+			text: goalMs > 0 ? `Today’s goal ${goalLabel(goalMs / 60000)} · change` : "Set today’s goal",
 		});
 		goalLink.addEventListener("click", () => this.editGoal());
 
@@ -560,18 +560,16 @@ export class DashboardBlock extends MarkdownRenderChild {
 		note.addEventListener("input", () => (this.draftNote = note.value));
 	}
 
-	private editGoal(): void {
-		const current = this.plugin.goalMinutes(this.dashId);
+	private editGoal(key = dayKey(new Date())): void {
+		const current = this.plugin.goalMinutes(this.dashId, key);
+		const today = key === dayKey(new Date());
 		new PromptModal(
 			this.plugin.app,
-			"Daily goal",
-			"Minutes per day, e.g. 120 (0 turns the goal off)",
-			String(current),
+			today ? "Today’s study goal" : `Study goal for ${key}`,
+			"Minutes for this date only (0 means no goal)",
+			current === null ? "" : String(current),
 			"Save",
-			(v) => {
-				const n = Number(v.trim());
-				void this.plugin.setGoalMinutes(this.dashId, n);
-			}
+			(v) => void this.plugin.setGoalMinutes(this.dashId, Number(v.trim()), key),
 		).open();
 	}
 
@@ -803,8 +801,8 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const totals = totalsByDay(all, now);
 		const perDay = daySubjectMs(all, now);
 		const days = lastNDays(totals, n, now);
-		const goalMs = this.plugin.goalMinutes(this.dashId) * 60000;
-		const max = Math.max(1, ...days.map((d) => d.ms), goalMs);
+		const goals = new Map(days.map((d) => [d.key, this.plugin.goalMinutes(this.dashId, d.key)]));
+		const max = Math.max(1, ...days.map((d) => Math.max(d.ms, (goals.get(d.key) ?? 0) * 60000)));
 		const sum = days.reduce((a, d) => a + d.ms, 0);
 
 		const card = el.createDiv("sd-card");
@@ -829,21 +827,19 @@ export class DashboardBlock extends MarkdownRenderChild {
 				.slice(0, 3)
 				.map(([name, v]) => `${name} ${formatDuration(v)}`);
 			const head = `${date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} · ${formatDuration(ms)}`;
-			return parts.length ? `${head} · ${parts.join(", ")}` : head;
+			const goal = goals.get(key) ?? this.plugin.goalMinutes(this.dashId, key);
+			const context = `${head} · ${goal === null ? "Goal not recorded" : goal === 0 ? "No goal set" : `Goal ${goalLabel(goal)}`}`;
+			return parts.length ? `${context} · ${parts.join(", ")}` : context;
 		};
 		const defaultText = selectedDay
 			? describe(selectedDay)
-			: "Tap or hover a bar for details. Tap to filter the sessions below.";
+			: "Dashed marks show each day’s goal. Tap or hover a bar for details.";
 		const caption = card.createDiv({ cls: "sd-caption", text: defaultText });
 
 		const plot = card.createDiv("sd-plot");
 		const bars = plot.createDiv({ cls: "sd-bars" + (selectedDay ? " has-sel" : "") });
 		bars.style.setProperty("--n", String(n));
-		if (goalMs > 0) {
-			const line = plot.createDiv("sd-goal-line");
-			line.style.bottom = `${(goalMs / max) * 100}%`;
-			line.createSpan({ text: "goal" });
-		}
+
 		for (const d of days) {
 			const col = bars.createDiv({
 				cls: "sd-col" + (d.key === selectedDay ? " is-selected" : "") + (d.key === dayKey(now) ? " is-today" : ""),
@@ -861,6 +857,12 @@ export class DashboardBlock extends MarkdownRenderChild {
 					seg.style.background = labelColor(name);
 				}
 			}
+			const goal = goals.get(d.key);
+			if (goal) {
+				const marker = col.createDiv({ cls: "sd-goal-line", attr: { "aria-hidden": "true" } });
+				marker.style.bottom = `${(goal * 60000 / max) * 100}%`;
+			}
+
 			const toggle = () =>
 				this.plugin.setFilter(this.dashId, { day: selectedDay === d.key ? null : d.key });
 			col.addEventListener("click", toggle);
@@ -980,8 +982,6 @@ export class DashboardBlock extends MarkdownRenderChild {
 	private renderHeatmap(el: HTMLElement, all: Session[], now: Date, selectedDay: string | null): void {
 		const settings = this.plugin.settings;
 		const totals = totalsByDay(all, now);
-		const goalMin = this.plugin.goalMinutes(this.dashId);
-		const goalMs = goalMin > 0 ? goalMin * 60000 : 2 * 3600000;
 		const first = addDays(startOfWeek(now, settings.weekStart), -(HEATMAP_WEEKS - 1) * 7);
 		const todayKey = dayKey(now);
 
@@ -993,10 +993,26 @@ export class DashboardBlock extends MarkdownRenderChild {
 		box.createDiv({ cls: "sd-card-title", text: "Activity" });
 		box.createDiv({ cls: "sd-muted", text: `${active} active day${active === 1 ? "" : "s"} in the last ${HEATMAP_WEEKS} weeks` });
 
-		const reference = goalMin > 0 ? goalLabel(goalMin) + " daily goal" : "2h reference (daily goal off)";
-		box.createDiv({ cls: "sd-muted", text: "Colors show progress toward the " + reference + "." });
+		box.createDiv({ cls: "sd-muted", text: "Colors show progress toward each day’s own goal." });
+		const describe = (key: string) => {
+			const minutes = this.plugin.goalMinutes(this.dashId, key);
+			const ms = totals.get(key) ?? 0;
+			const { level, percent } = dailyGoalProgress(ms, minutes);
+			const date = dateFromKey(key).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+			const goal = minutes === null ? "Goal not recorded" : minutes === 0 ? "Goal off" : `Goal: ${goalLabel(minutes)}`;
+			const label = `${date} · Studied: ${formatDuration(ms)} · ${goal} · Achieved: ${percent === null ? "—" : `${percent}%`}`;
+			return { label, level, unscored: ms > 0 && percent === null };
+		};
+		const selected = selectedDay ? describe(selectedDay).label : "Hover, focus or tap a day to see its goal and study time.";
+
 		const grid = card.createDiv({ cls: "sd-heat", attr: { role: "group", "aria-label": "Daily study activity" } });
 		const cells: HTMLButtonElement[] = [];
+		const detail = card.createDiv("sd-heat-detail");
+		const caption = detail.createDiv({ cls: "sd-caption sd-heat-caption", text: selected });
+		if (selectedDay) {
+			const edit = detail.createEl("button", { cls: "sd-link", text: "Edit selected day’s goal" });
+			edit.addEventListener("click", () => this.editGoal(selectedDay));
+		}
 		for (let w = 0; w < HEATMAP_WEEKS; w++) {
 			for (let d = 0; d < 7; d++) {
 				const date = addDays(first, w * 7 + d);
@@ -1005,12 +1021,9 @@ export class DashboardBlock extends MarkdownRenderChild {
 					grid.createDiv({ cls: "sd-cell is-future", attr: { "aria-hidden": "true" } });
 					continue;
 				}
-				const ms = totals.get(key) ?? 0;
-				const level = heatLevel(ms, goalMs);
-				const dateText = date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-				const label = dateText + " · " + formatDuration(ms) + " · " + HEAT_LEGEND[level][1];
+				const { label, level, unscored } = describe(key);
 				const cell = grid.createEl("button", {
-					cls: "sd-cell lv-" + level + (key === todayKey ? " is-today" : "") +
+					cls: "sd-cell lv-" + level + (unscored ? " is-unscored" : "") + (key === todayKey ? " is-today" : "") +
 						(key === selectedDay ? " is-selected" : ""),
 					attr: {
 						type: "button", title: label, "aria-label": label,
@@ -1019,7 +1032,9 @@ export class DashboardBlock extends MarkdownRenderChild {
 					},
 				});
 				const index = cells.push(cell) - 1;
+				cell.addEventListener("mouseenter", () => caption.setText(label));
 				cell.addEventListener("focus", () => {
+					caption.setText(label);
 					for (const item of cells) item.tabIndex = item === cell ? 0 : -1;
 				});
 				cell.addEventListener("keydown", (event) => {
@@ -1043,12 +1058,20 @@ export class DashboardBlock extends MarkdownRenderChild {
 			}
 		}
 
+		grid.addEventListener("mouseleave", () => caption.setText(selected));
+		grid.addEventListener("focusout", (event) => {
+			if (!grid.contains(event.relatedTarget as Node | null)) caption.setText(selected);
+		});
+
 		const legend = card.createDiv({ cls: "sd-heat-legend", attr: { "aria-label": "Study activity color key" } });
 		HEAT_LEGEND.forEach(([short, full], i) => {
 			const item = legend.createSpan({ cls: "sd-heat-key", attr: { title: full } });
 			item.createSpan({ cls: "sd-cell lv-" + i, attr: { "aria-hidden": "true" } });
 			item.createSpan({ text: short });
 		});
+		const unscored = legend.createSpan({ cls: "sd-heat-key", attr: { title: "Study time with no recorded target" } });
+		unscored.createSpan({ cls: "sd-cell lv-0 is-unscored", attr: { "aria-hidden": "true" } });
+		unscored.createSpan({ text: "Unscored" });
 	}
 
 	// ----- sessions, grouped by day, filtered by whatever you clicked -----

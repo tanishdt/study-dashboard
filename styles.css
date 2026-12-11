@@ -518,6 +518,7 @@
 	align-items: end;
 }
 .sd-col {
+	position: relative;
 	height: 100%;
 	display: flex;
 	align-items: flex-end;
@@ -565,13 +566,6 @@
 	right: 0;
 	border-top: 2px dashed hsl(var(--sd-green) / 0.7);
 	pointer-events: none;
-}
-.sd-goal-line span {
-	position: absolute;
-	left: 0;
-	top: -16px;
-	font-size: 10px;
-	color: hsl(var(--sd-green));
 }
 .sd-labels {
 	display: grid;
@@ -738,6 +732,17 @@
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
+.sd-cell.is-unscored {
+	background-image: repeating-linear-gradient(135deg, transparent 0 2px, var(--text-faint) 2px 3px);
+}
+.sd-heat-detail:not(:empty) {
+	margin-top: 8px;
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+}
+.sd-heat-caption { margin: 0; }
 .sd-heat-key {
 	display: inline-flex;
 	align-items: center;

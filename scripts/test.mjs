@@ -407,4 +407,35 @@ test("subject breakdown: today and yesterday windows", () => {
 	assert.equal(stats.subjectBreakdown(list, null, now).length, 3);
 });
 
+test("dated recurring study goals and a one-day override preserve history", () => {
+	const defaults = { "2026-01-01": 300, "2026-03-01": 480, "2026-05-01": 600 };
+	const overrides = { "2026-04-12": 120 };
+	const goal = (day) => stats.goalForDay(day, overrides, undefined, defaults);
+	assert.equal(goal("2026-02-28"), 300);
+	assert.equal(goal("2026-03-01"), 480);
+	assert.equal(goal("2026-04-12"), 120);
+	assert.equal(goal("2026-04-13"), 480);
+	assert.equal(goal("2026-05-01"), 600);
+	assert.equal(goal("2025-12-31"), null);
+	const before = stats.dailyGoalProgress(4.5 * HOUR, goal("2026-04-11"));
+	overrides["2026-04-12"] = 60;
+	assert.deepEqual(stats.dailyGoalProgress(4.5 * HOUR, goal("2026-04-11")), { level: 3, percent: 56.2 });
+	assert.deepEqual(stats.dailyGoalProgress(4.5 * HOUR, goal("2026-04-11")), before);
+});
+
+test("dashboard default, date overrides, unscored dates, and actual percentages", () => {
+	const global = { "2026-03-01": 480, "2026-05-01": 720 };
+	const own = { "2026-04-01": 300 };
+	const daily = { "2026-05-02": 0 };
+	assert.equal(stats.goalForDay("2026-03-31", daily, own, global), 480);
+	assert.equal(stats.goalForDay("2026-05-01", daily, own, global), 300);
+	assert.equal(stats.goalForDay("2026-05-02", daily, own, global), 0);
+	assert.equal(stats.goalForDay("2026-05-03", daily, own, global), 300);
+	assert.deepEqual(stats.dailyGoalProgress(5 * HOUR, 0), { level: 0, percent: null });
+	assert.deepEqual(stats.dailyGoalProgress(5 * HOUR, null), { level: 0, percent: null });
+	assert.deepEqual(stats.dailyGoalProgress(0, 480), { level: 0, percent: 0 });
+	assert.deepEqual(stats.dailyGoalProgress(3 * HOUR, 120), { level: 5, percent: 150 });
+	assert.deepEqual(stats.dailyGoalProgress(8 * HOUR - 1000, 480), { level: 4, percent: 99.9 });
+});
+
 console.log(`\n${passed} passed`);

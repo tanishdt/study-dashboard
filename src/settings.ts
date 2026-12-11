@@ -1,6 +1,6 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type StudyDashboardPlugin from "./main";
-import { ConfirmModal, SubjectsModal } from "./modals";
+import { ConfirmModal, PromptModal, SubjectsModal } from "./modals";
 
 export class StudySettingTab extends PluginSettingTab {
 	constructor(app: App, private plugin: StudyDashboardPlugin) {
@@ -41,15 +41,12 @@ export class StudySettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("Daily goal (default)")
-			.setDesc("Minutes you aim to study per day. Drives the goal ring, the goal line on the graph and the activity heatmap. Set 0 to turn it off. Each dashboard can use its own goal: click the ring on its top card.")
+			.setDesc("Recurring goal in minutes, effective from today. Does not change prior days, date-specific goals or dashboards with their own default. Set 0 for no goal.")
 			.addText((t) => {
 				t.inputEl.type = "number";
 				t.inputEl.min = "0";
 				t.setValue(String(settings.dailyGoalMinutes)).onChange(async (v) => {
-					const n = Math.max(0, Math.round(Number(v)) || 0);
-					settings.dailyGoalMinutes = n;
-					await this.plugin.saveSettings();
-					this.plugin.refresh();
+					if (v.trim() !== "") await this.plugin.setDefaultGoalMinutes(Number(v));
 				});
 			});
 
@@ -94,6 +91,13 @@ export class StudySettingTab extends PluginSettingTab {
 			new Setting(containerEl)
 				.setName(d.name)
 				.setDesc(`${d.subjects.length} subject${d.subjects.length === 1 ? "" : "s"} · id: ${d.id}`)
+				.addButton((b) => b.setButtonText("Default goal").onClick(() =>
+					new PromptModal(
+						this.app, "Recurring goal for " + d.name, "Minutes per day from today; 0 for no goal",
+						String(d.dailyGoalMinutes ?? settings.dailyGoalMinutes), "Save",
+						(v) => void this.plugin.setDefaultGoalMinutes(Number(v), d.id),
+					).open()
+				))
 				.addButton((b) =>
 					b.setButtonText("Subjects").onClick(() => new SubjectsModal(this.app, this.plugin, d.id).open())
 				)

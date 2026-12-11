@@ -22,7 +22,7 @@ import { SessionStore } from "./store";
 import { DashboardBlock } from "./ui";
 import { DashboardPicker, EditSessionModal, PromptModal } from "./modals";
 import { StudySettingTab } from "./settings";
-import { formatClock } from "./stats";
+import { dayKey, formatClock, goalForDay, isGoalMinutes, parseStamp } from "./stats";
 import {
 	EditInput,
 	blockText,
@@ -128,14 +128,21 @@ export default class StudyDashboardPlugin extends Plugin {
 			d.subjects = d.subjects ?? [];
 			d.lastSubject = d.lastSubject ?? "";
 		}
-		this.migrate();
-	}
-
-	/** Place for future data migrations. Never deletes or rewrites session notes silently. */
-	private migrate(): void {
-		if (this.settings.dataVersion < CURRENT_DATA_VERSION) {
+		const key = dayKey(new Date());
+		this.settings.defaultGoalHistory = { ...(saved?.defaultGoalHistory ?? {}) };
+		if (!Object.keys(this.settings.defaultGoalHistory).length) {
+			this.settings.defaultGoalHistory[key] = isGoalMinutes(this.settings.dailyGoalMinutes)
+				? this.settings.dailyGoalMinutes : DEFAULT_SETTINGS.dailyGoalMinutes;
+		}
+		const version = saved?.dataVersion ?? 0;
+		if (version < CURRENT_DATA_VERSION || !saved?.defaultGoalHistory) {
+			for (const d of Object.values(this.settings.dashboards)) {
+				if (isGoalMinutes(d.dailyGoalMinutes) && !d.defaultGoalHistory) {
+					d.defaultGoalHistory = { [key]: d.dailyGoalMinutes };
+				}
+			}
 			this.settings.dataVersion = CURRENT_DATA_VERSION;
-			void this.saveSettings();
+			await this.saveSettings();
 		}
 	}
 
@@ -261,17 +268,36 @@ export default class StudyDashboardPlugin extends Plugin {
 		this.refresh();
 	}
 
-	/** Daily goal for one dashboard: its own value, or the global default. */
-	goalMinutes(dashId: string): number {
-		return this.settings.dashboards[dashId]?.dailyGoalMinutes ?? this.settings.dailyGoalMinutes;
+	/** Dated overrides do not change the recurring goal or any other day. */
+	goalMinutes(dashId: string, key = dayKey(new Date())): number | null {
+		const d = this.settings.dashboards[dashId];
+		return goalForDay(key, d?.goalsByDay, d?.defaultGoalHistory, this.settings.defaultGoalHistory);
 	}
 
-	async setGoalMinutes(dashId: string, minutes: number): Promise<void> {
-		if (!Number.isFinite(minutes) || minutes < 0) {
-			new Notice("Enter a whole number of minutes (0 turns the goal off).");
+	async setGoalMinutes(dashId: string, minutes: number, key = dayKey(new Date())): Promise<void> {
+		if (!isGoalMinutes(minutes)) {
+			new Notice("Enter a whole number of minutes (0 turns the goal off for this day).");
 			return;
 		}
-		this.getDashboard(dashId).dailyGoalMinutes = Math.round(minutes);
+		const date = parseStamp(key + "T00:00");
+		if (!date || dayKey(date) !== key || key > dayKey(new Date())) return;
+		const d = this.getDashboard(dashId);
+		d.goalsByDay = { ...d.goalsByDay, [key]: minutes };
+		await this.saveSettings();
+		this.refresh();
+	}
+
+	async setDefaultGoalMinutes(minutes: number, dashId?: string): Promise<void> {
+		if (!isGoalMinutes(minutes)) return;
+		const key = dayKey(new Date());
+		if (dashId !== undefined) {
+			const d = this.getDashboard(dashId);
+			d.dailyGoalMinutes = minutes;
+			d.defaultGoalHistory = { ...d.defaultGoalHistory, [key]: minutes };
+		} else {
+			this.settings.dailyGoalMinutes = minutes;
+			this.settings.defaultGoalHistory[key] = minutes;
+		}
 		await this.saveSettings();
 		this.refresh();
 	}

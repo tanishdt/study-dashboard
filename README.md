@@ -22,7 +22,7 @@ The top card is where you log time.
 
 - Press the round **play** button to start a session and **stop** to finish it. The clock counts up live. Sessions are named *Session 1, 2, 3...* and the numbering starts again every day.
 - Pick a **subject** and optionally add a **note** before you start. The subject box is searchable: type to filter your subjects, press Enter to pick one, or choose *Add “your text”* to create a new subject on the spot.
-- The **ring on the left shows today's progress towards your daily goal**: time studied today divided by the goal. With a goal of 2 hours, 1 hour studied reads 50%. It turns green at 100%, and it starts again from 0% every morning, which is why it reads 0% in the screenshot (nothing logged yet today, even though yesterday was a long day). Click the ring to set the goal for this dashboard in minutes (`0` turns it off).
+- The **ring on the left shows today's progress towards your daily goal**: time studied today divided by the goal. With a goal of 2 hours, 1 hour studied reads 50%. It turns green at 100%, and it starts again from 0% every morning, which is why it reads 0% in the screenshot (nothing logged yet today, even though yesterday was a long day). Click the ring to change **today’s goal only** in minutes (`0` turns it off for today).
 - Under the card, four **stat tiles** show **Today**, **This week** and **This month** (the last two compared with the same stretch of the previous period, so Wednesday is compared with last Wednesday) and your **Streak**: consecutive days that reached your minimum. The small pencil on the Streak tile changes that minimum for this dashboard.
 
 > The screenshots were taken with version 1.1. Since then the subject picker became a searchable box and the goal can be edited from the ring.
@@ -31,7 +31,7 @@ The top card is where you log time.
 
 ![Stacked study-time graph with a dashed goal line, next to the by-subject breakdown](docs/shot-graph.png)
 
-- The **Study time** graph shows the last 7, 14 or 30 days. Each bar is **stacked by subject** in that subject's color, and the dashed green line is your daily goal. Hover (or tap) a bar for that day's details.
+- The **Study time** graph shows the last 7, 14 or 30 days. Each bar is **stacked by subject** in that subject's color, and each dashed green mark shows the goal for that date, if recorded. Hover (or tap) a bar for that day's details.
 - **By subject** ranks your subjects by time with the number of days you studied each one and its share of the total. Switch between **Today** (the default), **Yesterday**, **Week**, **Month** and **All**. The card shows the total study time for the selected range, even when no time was logged. Today and Yesterday also show how many sessions each subject had. The gear opens subject management.
 - Both are interactive: click a bar or a subject and the session list below narrows to it (see [Filtering](#clicking-to-filter)).
 
@@ -39,7 +39,7 @@ The top card is where you log time.
 
 ![Activity heatmap with one square per day for the last 26 weeks](docs/shot-heatmap.png)
 
-The **Activity** heatmap has one square per day for the last 26 weeks, like a contribution calendar. It uses the same dark red, red, yellow, green and dark green palette as Productivity Dashboard. Color shows progress toward your study goal; days with no time logged are neutral. Today has an outline. Hover for the day's total, click or tap to list that day's sessions, or use the arrow keys and Enter.
+The **Activity** heatmap has one square per day for the last 26 weeks, like a contribution calendar. It uses the same dark red, red, yellow, green and dark green palette as Productivity Dashboard. Color shows progress toward **that date’s goal**, not today’s. Hover, focus, or tap for the exact date, time studied, goal, and percentage achieved. Click or tap to list that day’s sessions and, if needed, use **Edit selected day’s goal** to set or correct only that date. Older days from before 1.6.0 don’t have a known goal until you enter one; their logged hours are kept and shown as unscored. Days with no study are neutral; studied days with no goal are striped. Today has an outline.
 
 ### Review, edit and fix any session
 
@@ -159,7 +159,7 @@ Open **Settings → Community plugins → Study Dashboard**.
 | --- | --- | --- |
 | **Sessions folder** | Where session notes are stored. Each dashboard gets a subfolder. Changing it does not move existing notes. | `Study Logs` |
 | **Week starts on** | Monday or Sunday. Affects "This week", comparisons and the heatmap columns. | Monday |
-| **Daily goal (default)** | Minutes you want to study per day. Drives the ring, the goal line and the heatmap shading. `0` turns the goal off. Each dashboard can set its own by clicking the ring. | 120 |
+| **Daily goal (default)** | Recurring goal, effective from the day it changes. Per-dashboard defaults and one-day overrides take priority. The ring changes today only; use **Default goal** next to a dashboard in Settings to set a recurring goal for it. `0` means no goal. | 120 |
 | **Dashboard width (default)** | How much of the window the dashboard uses on wide screens (50 to 100%). Each dashboard also has its own slider at the top. Narrow windows and phones always use the full width. | 75% |
 | **Streak minimum (default)** | Minutes you need in a day for it to count towards your streak. Every dashboard starts with this value, and each one can override it with the pencil on its Streak tile (for example 30 minutes for studying, 4 hours for work). | 30 |
 
@@ -321,7 +321,7 @@ No. Your sessions are normal notes in your vault and stay there.
 #### Header card: goal ring, greeting, timer and play button
 
 - The **ring** (top left) shows **today's studied time as a percentage of your daily goal**. With a goal of 2 hours, 1 hour studied reads 50%, and 2 hours or more reads 100% and turns green. It only counts today, so it starts again at 0% every morning (a session counts for the day it started). It shows 0% when nothing is logged yet today, even if you studied a lot yesterday. Hover it to see the exact time, for example "1h 05m of 2h studied today".
-- **Click the ring** (or the *Goal 2h/day · change* link next to it) to set the goal for this dashboard, in minutes. `0` turns the goal and the ring off. Each dashboard has its own goal, so CFA can aim for 3 hours while a lighter course aims for 1.
+- **Click the ring** (or the *Today’s goal* link) to change only today’s goal, in minutes. `0` turns it off for today. To use a different recurring target for the next stretch, go to Study Dashboard settings and choose **Default goal** beside the dashboard’s name. Earlier dates stay unchanged.
 - The line under the dashboard name tells you where you stand: how much is left to reach your goal, that you reached it, that you are currently studying, or a nudge to keep your streak going.
 - The **clock** and the round **play/stop button** sit at the top right. The clock shows the session number (Session 1, 2, 3...) and counts up live while you study. A red dot pulses while a session is running, and the card turns green.
 - Below them: when idle, the **subject box** (with a colored dot) and an optional **note** field. Click the subject box (or its arrow) to see all your subjects, and keep typing to narrow the list; use the arrow keys and Enter (or tap) to pick one. If what you typed is new, choose *Add “your text”* and it is saved to your list when you start the session. While running, you see the subject, the note, and an **Edit start time** link.
@@ -339,7 +339,7 @@ No. Your sessions are normal notes in your vault and stay there.
 
 - Bars show the last 7, 14 or 30 days (switch with the buttons at the top right of the card).
 - Each bar is **stacked by subject**, using each subject's color, so you can see at a glance what you worked on.
-- The **dashed green line** is your daily goal.
+- Each **dashed green mark** is the recorded goal for that date.
 - Hover over a bar (or tap it on a phone) to see that day's total and top subjects in the line above the graph. Click or tap to filter the session list to that day.
 
 #### By subject
@@ -352,7 +352,7 @@ No. Your sessions are normal notes in your vault and stay there.
 #### Activity heatmap
 
 - One square per day for the last 26 weeks, like a contribution calendar.
-- Dark red through dark green shows daily goal progress: under 25%, 25% to under 50%, 50% to under 75%, 75% to under 100%, and 100% or more. No study time is neutral; if the goal is disabled, the chart uses a labeled two-hour reference.
+- Dark red through dark green shows daily goal progress: under 25%, 25% to under 50%, 50% to under 75%, 75% to under 100%, and 100% or more. No study time is neutral. Study time without a recorded or enabled goal is striped and has no percentage.
 - Today has an outline. Hover for the date and time studied, click to filter the session list to that day.
 
 #### Sessions

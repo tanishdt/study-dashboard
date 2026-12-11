@@ -28,8 +28,10 @@ export interface DashboardInfo {
 	lastSubject: string;
 	/** Minutes needed in a day to count towards the streak. Falls back to the global setting. */
 	streakMinMinutes?: number;
-	/** Daily goal in minutes for this dashboard. Falls back to the global setting. */
+	/** Current recurring default for this dashboard; retained for older versions. */
 	dailyGoalMinutes?: number;
+	defaultGoalHistory?: Record<string, number>;
+	goalsByDay?: Record<string, number>;
 	/** How much of the window the dashboard uses on wide screens (50 to 100). */
 	widthPct?: number;
 	/** Custom arrangement of the all-in-one dashboard. Missing = default layout. */
@@ -41,8 +43,9 @@ export interface PluginSettings {
 	/** 0 = Sunday, 1 = Monday */
 	weekStart: 0 | 1;
 	streakMinMinutes: number;
-	/** Daily study goal in minutes. 0 turns the goal ring and goal line off. */
+	/** Current global recurring default. Zero means no goal. */
 	dailyGoalMinutes: number;
+	defaultGoalHistory: Record<string, number>;
 	/** Default width of the dashboard as a percentage of the window (50 to 100). */
 	dashboardWidthPct: number;
 	dashboards: Record<string, DashboardInfo>;
@@ -58,7 +61,7 @@ export interface DashboardFilter {
 export type Section = "timer" | "stats" | "graph" | "subjects" | "heatmap" | "sessions" | "data";
 export const ALL_SECTIONS: Section[] = ["timer", "stats", "graph", "subjects", "heatmap", "sessions", "data"];
 
-export const CURRENT_DATA_VERSION = 1;
+export const CURRENT_DATA_VERSION = 2;
 export const NO_SUBJECT = "No subject";
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -66,6 +69,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 	weekStart: 1,
 	streakMinMinutes: 30,
 	dailyGoalMinutes: 120,
+	defaultGoalHistory: {},
 	dashboardWidthPct: 75,
 	dashboards: {},
 	dataVersion: CURRENT_DATA_VERSION,
