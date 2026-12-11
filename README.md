@@ -22,7 +22,7 @@ The top card is where you log time.
 
 - Press the round **play** button to start a session and **stop** to finish it. The clock counts up live. Sessions are named *Session 1, 2, 3...* and the numbering starts again every day.
 - Pick a **subject** and optionally add a **note** before you start. The subject box is searchable: type to filter your subjects, press Enter to pick one, or choose *Add “your text”* to create a new subject on the spot.
-- The **ring on the left shows today's progress towards your daily goal**: time studied today divided by the goal. With a goal of 2 hours, 1 hour studied reads 50%. It turns green at 100%, and it starts again from 0% every morning, which is why it reads 0% in the screenshot (nothing logged yet today, even though yesterday was a long day). Click the ring to change **today’s goal only** in minutes (`0` turns it off for today).
+- The **ring on the left shows today's progress towards your daily goal**: time studied today divided by the goal. With a goal of 2 hours, 1 hour studied reads 50%. It turns green at 100%, and it starts again from 0% every morning, which is why it reads 0% in the screenshot (nothing logged yet today, even though yesterday was a long day). Click the ring or **Goal** to choose **Today’s goal** or **Default goal**. Enter hours (e.g. `7.5` is 7 hours 30 minutes).
 - Under the card, four **stat tiles** show **Today**, **This week** and **This month** (the last two compared with the same stretch of the previous period, so Wednesday is compared with last Wednesday) and your **Streak**: consecutive days that reached your minimum. The small pencil on the Streak tile changes that minimum for this dashboard.
 
 > The screenshots were taken with version 1.1. Since then the subject picker became a searchable box and the goal can be edited from the ring.
@@ -159,7 +159,7 @@ Open **Settings → Community plugins → Study Dashboard**.
 | --- | --- | --- |
 | **Sessions folder** | Where session notes are stored. Each dashboard gets a subfolder. Changing it does not move existing notes. | `Study Logs` |
 | **Week starts on** | Monday or Sunday. Affects "This week", comparisons and the heatmap columns. | Monday |
-| **Daily goal (default)** | Recurring goal, effective from the day it changes. Per-dashboard defaults and one-day overrides take priority. The ring changes today only; use **Default goal** next to a dashboard in Settings to set a recurring goal for it. `0` means no goal. | 120 |
+| **Daily goal (default)** | Recurring goal, effective from the day it changes. Per-dashboard defaults and one-day overrides take priority. The dashboard’s **Goal** menu lets you choose today’s goal or that dashboard’s recurring default. Enter hours. `0` means no goal. | 120 |
 | **Dashboard width (default)** | How much of the window the dashboard uses on wide screens (50 to 100%). Each dashboard also has its own slider at the top. Narrow windows and phones always use the full width. | 75% |
 | **Streak minimum (default)** | Minutes you need in a day for it to count towards your streak. Every dashboard starts with this value, and each one can override it with the pencil on its Streak tile (for example 30 minutes for studying, 4 hours for work). | 30 |
 
@@ -321,7 +321,7 @@ No. Your sessions are normal notes in your vault and stay there.
 #### Header card: goal ring, greeting, timer and play button
 
 - The **ring** (top left) shows **today's studied time as a percentage of your daily goal**. With a goal of 2 hours, 1 hour studied reads 50%, and 2 hours or more reads 100% and turns green. It only counts today, so it starts again at 0% every morning (a session counts for the day it started). It shows 0% when nothing is logged yet today, even if you studied a lot yesterday. Hover it to see the exact time, for example "1h 05m of 2h studied today".
-- **Click the ring** (or the *Today’s goal* link) to change only today’s goal, in minutes. `0` turns it off for today. To use a different recurring target for the next stretch, go to Study Dashboard settings and choose **Default goal** beside the dashboard’s name. Earlier dates stay unchanged.
+- **Click the ring or Goal** to pick **Today’s goal** (one day only) or **Default goal** (recurring, starting today). Both take hours; `7.5` means 7 hours 30 minutes, and `0` turns the selected goal off. Changing the default preserves earlier days and date-specific goals.
 - The line under the dashboard name tells you where you stand: how much is left to reach your goal, that you reached it, that you are currently studying, or a nudge to keep your streak going.
 - The **clock** and the round **play/stop button** sit at the top right. The clock shows the session number (Session 1, 2, 3...) and counts up live while you study. A red dot pulses while a session is running, and the card turns green.
 - Below them: when idle, the **subject box** (with a colored dot) and an optional **note** field. Click the subject box (or its arrow) to see all your subjects, and keep typing to narrow the list; use the arrow keys and Enter (or tap) to pick one. If what you typed is new, choose *Add “your text”* and it is saved to your list when you start the session. While running, you see the subject, the note, and an **Edit start time** link.

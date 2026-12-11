@@ -1,0 +1,47 @@
+name: Publish Study Dashboard 1.6.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.6.1.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: study-dashboard-release-1.6.1
+
+jobs:
+  release:
+    if: github.repository == 'tanishdt/study-dashboard' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify, test and build
+        run: |
+          node -e 'const m = require("./manifest.json"); if (m.id !== "study-dashboard" || m.version !== "1.6.1") process.exit(1)'
+          npm ci
+          npm test
+          npm run build
+          test -s main.js
+          test -s styles.css
+      - name: Publish the BRAT-ready release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view 1.6.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Version 1.6.1 is already published; no changes made."
+            exit 0
+          fi
+          gh release create 1.6.1 main.js manifest.json styles.css \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Study Dashboard 1.6.1" --latest \
+            --notes "$(cat <<'NOTES'
+          - Click Goal or the progress ring on the dashboard and choose Default goal or Today’s goal.
+          - Enter all study goals in hours, including decimals like 7.5.
+          - Changes to the default apply from today onward; previous dates and one-day overrides are preserved.
+          - Install or update through BRAT.
+          NOTES
+          )"

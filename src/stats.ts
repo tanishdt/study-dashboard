@@ -266,3 +266,16 @@ export function dailyGoalProgress(ms: number, goalMinutes: number | null) {
 	// Truncate to a decimal so an unmet target does not display as 100%.
 	return { level: heatLevel(ms, goalMs), percent: Math.floor((ms / goalMs) * 1000) / 10 };
 }
+
+/** Convert the hours editor to the whole minutes used in stored goals. */
+export function goalMinutesFromHours(input: string): number | null {
+	const value = input.trim().replace(",", ".");
+	if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return null;
+	const minutes = Math.round(Number(value) * 60);
+	return isGoalMinutes(minutes) ? minutes : null;
+}
+
+/** Two decimal places round-trip existing whole-minute goals. */
+export function goalHoursInput(minutes: number | null): string {
+	return minutes === null ? "" : String(Number((minutes / 60).toFixed(2)));
+}

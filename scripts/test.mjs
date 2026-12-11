@@ -438,4 +438,17 @@ test("dashboard default, date overrides, unscored dates, and actual percentages"
 	assert.deepEqual(stats.dailyGoalProgress(8 * HOUR - 1000, 480), { level: 4, percent: 99.9 });
 });
 
+test("goal hour inputs preserve stored minutes and support fractional hours", () => {
+	for (let minutes = 0; minutes <= 1500; minutes++) {
+		assert.equal(stats.goalMinutesFromHours(stats.goalHoursInput(minutes)), minutes);
+	}
+	assert.equal(stats.goalMinutesFromHours("7.5"), 450);
+	assert.equal(stats.goalMinutesFromHours(" 7,5 "), 450);
+	assert.equal(stats.goalMinutesFromHours(".25"), 15);
+	assert.equal(stats.goalMinutesFromHours("0"), 0);
+	for (const invalid of ["", "-1", "NaN", "2h", "1.2.3", "1e2", "0x1", "9007199254740991"]) {
+		assert.equal(stats.goalMinutesFromHours(invalid), null);
+	}
+});
+
 console.log(`\n${passed} passed`);

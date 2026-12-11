@@ -1,7 +1,7 @@
 import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile, setIcon } from "obsidian";
 import type StudyDashboardPlugin from "./main";
 import type { DashboardInfo, Session } from "./types";
-import { dayKey, formatDuration, sessionMs, timeKey } from "./stats";
+import { dayKey, formatDuration, goalHoursInput, goalMinutesFromHours, sessionMs, timeKey } from "./stats";
 import { sessionsToCsv } from "./logic";
 import { NO_SUBJECT } from "./types";
 
@@ -44,6 +44,95 @@ export class PromptModal extends Modal {
 
 	onClose(): void {
 		this.contentEl.empty();
+	}
+}
+
+type GoalMode = "choose" | "default" | "date";
+
+/** One entry point for the dashboard's two goal types and for historical edits. */
+export class StudyGoalModal extends Modal {
+	constructor(
+		private plugin: StudyDashboardPlugin,
+		private dashId: string,
+		private initialMode: GoalMode = "choose",
+		private key = dayKey(new Date()),
+	) {
+		super(plugin.app);
+	}
+
+	onOpen(): void {
+		if (this.initialMode === "choose") this.choose();
+		else this.edit(this.initialMode);
+	}
+
+	onClose(): void { this.contentEl.empty(); }
+
+	private defaultMinutes(): number {
+		return this.plugin.getDashboard(this.dashId).dailyGoalMinutes ?? this.plugin.settings.dailyGoalMinutes;
+	}
+
+	private choose(): void {
+		this.contentEl.empty();
+		this.titleEl.setText("Study goal");
+		const options = [
+			{ mode: "default", name: "Default goal", minutes: this.defaultMinutes(), scope: "Applies from today onward unless you set a goal for a specific date." },
+			{ mode: "date", name: "Today’s goal", minutes: this.plugin.goalMinutes(this.dashId, this.key), scope: "Changes today only. Your recurring default stays the same." },
+		] as const;
+		for (const option of options) {
+			const current = option.minutes === null ? "Not recorded" : option.minutes === 0 ? "Off" : formatDuration(option.minutes * 60000);
+			new Setting(this.contentEl)
+				.setName(option.name + " · " + current)
+				.setDesc(option.scope)
+				.addButton((b) => b.setButtonText(option.name).onClick(() => this.edit(option.mode)));
+		}
+	}
+
+	private edit(mode: "default" | "date"): void {
+		this.contentEl.empty();
+		const recurring = mode === "default";
+		const today = this.key === dayKey(new Date());
+		const heading = recurring ? "Default goal" : today ? "Today’s goal" : `Study goal for ${this.key}`;
+		this.titleEl.setText(heading);
+		const scope = recurring
+			? "This applies from today onward for this dashboard. Earlier days and date-specific goals won’t change."
+			: "This changes only the selected date. Your default won’t change.";
+		this.contentEl.createEl("p", { text: scope });
+		const input = this.contentEl.createEl("input", {
+			type: "text", cls: "sd-input",
+			attr: { inputmode: "decimal", "aria-label": "Goal in hours", placeholder: "e.g. 7.5" },
+		});
+		input.value = goalHoursInput(recurring ? this.defaultMinutes() : this.plugin.goalMinutes(this.dashId, this.key));
+		this.contentEl.createEl("p", { cls: "setting-item-description", text: "Enter hours. For example, 7.5 is 7 hours 30 minutes. Enter 0 to turn the goal off." });
+		const error = this.contentEl.createDiv({ cls: "setting-item-description", attr: { role: "alert" } });
+		input.addEventListener("input", () => { error.setText(""); input.removeAttribute("aria-invalid"); });
+		let saving = false;
+		const submit = async () => {
+			if (saving) return;
+			const minutes = goalMinutesFromHours(input.value);
+			if (minutes === null) {
+				error.setText("Enter a valid number of hours, such as 7.5 or 0.");
+				input.setAttribute("aria-invalid", "true");
+				input.focus();
+				return;
+			}
+			saving = true;
+			try {
+				if (recurring) await this.plugin.setDefaultGoalMinutes(minutes, this.dashId);
+				else await this.plugin.setGoalMinutes(this.dashId, minutes, this.key);
+				this.close();
+			} catch {
+				error.setText("Couldn’t save the goal. Try again.");
+			} finally {
+				saving = false;
+			}
+		};
+		input.addEventListener("keydown", (e) => {
+			if (e.key === "Enter") { e.preventDefault(); void submit(); }
+		});
+		const actions = new Setting(this.contentEl).addButton((b) => b.setButtonText("Save").setCta().onClick(submit));
+		if (this.initialMode === "choose") actions.addButton((b) => b.setButtonText("Back").onClick(() => this.choose()));
+		actions.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()));
+		window.setTimeout(() => { if (input.isConnected) { input.focus(); input.select(); } }, 0);
 	}
 }
 

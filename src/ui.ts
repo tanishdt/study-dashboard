@@ -23,7 +23,7 @@ import {
 	weekToDate,
 } from "./stats";
 import { moveSection, moveTo, setSpan, toggleHidden } from "./logic";
-import { ConfirmModal, DataModal, EditSessionModal, PromptModal, SubjectsModal } from "./modals";
+import { ConfirmModal, DataModal, EditSessionModal, PromptModal, StudyGoalModal, SubjectsModal } from "./modals";
 
 type Range = "today" | "yesterday" | "week" | "month" | "all";
 type GraphDays = 7 | 14 | 30;
@@ -483,12 +483,12 @@ export class DashboardBlock extends MarkdownRenderChild {
 			const ringBtn = main.createEl("button", {
 				cls: "sd-ring-btn",
 				attr: {
-					"aria-label": `Today: ${Math.round((todayMs / goalMs) * 100)}% of your ${formatDuration(goalMs)} daily goal. Click to change the goal.`,
-					title: `${formatDuration(todayMs)} of ${formatDuration(goalMs)} studied today. Click to change the goal.`,
+					"aria-label": `Today: ${Math.round((todayMs / goalMs) * 100)}% of your ${formatDuration(goalMs)} daily goal. Open goal options.`,
+					title: `${formatDuration(todayMs)} of ${formatDuration(goalMs)} studied today. Open goal options.`,
 				},
 			});
 			ringBtn.appendChild(this.ring(todayMs / goalMs));
-			ringBtn.addEventListener("click", () => this.editGoal());
+			ringBtn.addEventListener("click", () => new StudyGoalModal(this.plugin, this.dashId).open());
 		}
 		const text = main.createDiv("sd-hero-text");
 		text.createDiv({ cls: "sd-greet", text: greeting(now) });
@@ -502,9 +502,9 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const sub = text.createDiv({ cls: "sd-sub", text: summary });
 		const goalLink = sub.createEl("button", {
 			cls: "sd-link sd-goal-link",
-			text: goalMs > 0 ? `Today’s goal ${goalLabel(goalMs / 60000)} · change` : "Set today’s goal",
+			text: goalMs > 0 ? `Goal · ${goalLabel(goalMs / 60000)} today` : "Goal options",
 		});
-		goalLink.addEventListener("click", () => this.editGoal());
+		goalLink.addEventListener("click", () => new StudyGoalModal(this.plugin, this.dashId).open());
 
 		// right: compact clock + round button
 		const side = top.createDiv("sd-hero-side");
@@ -560,18 +560,6 @@ export class DashboardBlock extends MarkdownRenderChild {
 		note.addEventListener("input", () => (this.draftNote = note.value));
 	}
 
-	private editGoal(key = dayKey(new Date())): void {
-		const current = this.plugin.goalMinutes(this.dashId, key);
-		const today = key === dayKey(new Date());
-		new PromptModal(
-			this.plugin.app,
-			today ? "Today’s study goal" : `Study goal for ${key}`,
-			"Minutes for this date only (0 means no goal)",
-			current === null ? "" : String(current),
-			"Save",
-			(v) => void this.plugin.setGoalMinutes(this.dashId, Number(v.trim()), key),
-		).open();
-	}
 
 	/** Type to search your subjects; pick one, or add what you typed as a new subject. */
 	private renderSubjectPicker(parent: HTMLElement, subjects: string[]): void {
@@ -1011,7 +999,7 @@ export class DashboardBlock extends MarkdownRenderChild {
 		const caption = detail.createDiv({ cls: "sd-caption sd-heat-caption", text: selected });
 		if (selectedDay) {
 			const edit = detail.createEl("button", { cls: "sd-link", text: "Edit selected day’s goal" });
-			edit.addEventListener("click", () => this.editGoal(selectedDay));
+			edit.addEventListener("click", () => new StudyGoalModal(this.plugin, this.dashId, "date", selectedDay).open());
 		}
 		for (let w = 0; w < HEATMAP_WEEKS; w++) {
 			for (let d = 0; d < 7; d++) {

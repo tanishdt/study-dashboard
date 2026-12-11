@@ -1,6 +1,8 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type StudyDashboardPlugin from "./main";
-import { ConfirmModal, PromptModal, SubjectsModal } from "./modals";
+import { ConfirmModal, StudyGoalModal, SubjectsModal } from "./modals";
+
+import { goalHoursInput, goalMinutesFromHours } from "./stats";
 
 export class StudySettingTab extends PluginSettingTab {
 	constructor(app: App, private plugin: StudyDashboardPlugin) {
@@ -41,12 +43,19 @@ export class StudySettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("Daily goal (default)")
-			.setDesc("Recurring goal in minutes, effective from today. Does not change prior days, date-specific goals or dashboards with their own default. Set 0 for no goal.")
+			.setDesc("Recurring goal in hours, effective from today. Does not change prior days, date-specific goals or dashboards with their own default. Set 0 for no goal.")
 			.addText((t) => {
-				t.inputEl.type = "number";
-				t.inputEl.min = "0";
-				t.setValue(String(settings.dailyGoalMinutes)).onChange(async (v) => {
-					if (v.trim() !== "") await this.plugin.setDefaultGoalMinutes(Number(v));
+				t.inputEl.setAttribute("inputmode", "decimal");
+				t.inputEl.setAttribute("aria-label", "Global default goal in hours");
+				t.setValue(goalHoursInput(settings.dailyGoalMinutes));
+				t.inputEl.addEventListener("change", async () => {
+					const minutes = goalMinutesFromHours(t.inputEl.value);
+					if (minutes === null) { t.setValue(goalHoursInput(settings.dailyGoalMinutes)); return; }
+					await this.plugin.setDefaultGoalMinutes(minutes);
+					t.setValue(goalHoursInput(minutes));
+				});
+				t.inputEl.addEventListener("keydown", (e) => {
+					if (e.key === "Enter") { e.preventDefault(); t.inputEl.blur(); }
 				});
 			});
 
@@ -92,11 +101,7 @@ export class StudySettingTab extends PluginSettingTab {
 				.setName(d.name)
 				.setDesc(`${d.subjects.length} subject${d.subjects.length === 1 ? "" : "s"} · id: ${d.id}`)
 				.addButton((b) => b.setButtonText("Default goal").onClick(() =>
-					new PromptModal(
-						this.app, "Recurring goal for " + d.name, "Minutes per day from today; 0 for no goal",
-						String(d.dailyGoalMinutes ?? settings.dailyGoalMinutes), "Save",
-						(v) => void this.plugin.setDefaultGoalMinutes(Number(v), d.id),
-					).open()
+					new StudyGoalModal(this.plugin, d.id, "default").open()
 				))
 				.addButton((b) =>
 					b.setButtonText("Subjects").onClick(() => new SubjectsModal(this.app, this.plugin, d.id).open())
