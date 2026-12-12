@@ -444,4 +444,4 @@ MIT licensed. Made by Tanish Vijay.
 
 ---
 
-MIT licensed. Made by Tanish Vijay.
+MIT licensed. Made by [Tanish Vijay](https://www.tanish.digital/).
