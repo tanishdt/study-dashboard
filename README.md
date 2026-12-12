@@ -10,6 +10,8 @@
 
 Jump to [Installation](#installation) (BRAT is the recommended way) or read on for a tour.
 
+For a concrete setup, see [how to track study hours by subject](https://tools.tanish.digital/blog/obsidian/study-dashboard/track-study-hours-by-subject/), with examples for weekly revision, daily goals, and reviewing your activity heatmap.
+
 ---
 
 ## A tour of the dashboard
