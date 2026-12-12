@@ -1,0 +1,37 @@
+name: Publish Study Dashboard 1.6.2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.6.2.yml']
+permissions:
+  contents: write
+concurrency: study-dashboard-release-1.6.2
+jobs:
+  release:
+    if: github.repository == 'tanishdt/study-dashboard' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test and build the plugin
+        run: |
+          node -e 'const m=require("./manifest.json"); if(m.id!=="study-dashboard" || m.version!=="1.6.2") process.exit(1)'
+          npm ci
+          npm test
+          node scripts/test-pane-width.cjs
+          npm run build
+          test -s main.js && test -s styles.css
+          sha256sum -c <<'SUM'
+          d4756528adecb7b8a9e1751861c49e5b57617bd83aaf3e003e0fd4aae17a11e8  main.js
+          382c28d419e5b25c005a006d7331bf7f2e202f35cfd8643c0a918ba76eaa945c  manifest.json
+          21d855cd282d17b78e48e8b6ae3fb7b17518f0208ff9b2df6787a9a7698b8d5e  styles.css
+          SUM
+      - name: Publish the BRAT-ready release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view 1.6.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh release create 1.6.2 main.js manifest.json styles.css --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Study Dashboard 1.6.2" --latest --notes "Recalculates dashboard width when its pane is resized, when the dashboard moves to another tab or window, and when a monitor change resizes the window. Narrow panes return to natural width. Existing width settings, layouts, and logs are unchanged. Update with BRAT."
