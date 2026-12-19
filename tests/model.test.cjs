@@ -16,3 +16,22 @@ assert.deepEqual(s,{all:9,complete:1,overdue:2,dueToday:0,next:'2026-12-29',topi
 const reloaded=m.normalize({active:'cfa',plans:{cfa:p}}).plans.cfa;assert.equal(reloaded.cycles.length,2);assert.equal(m.dueRounds(reloaded).filter(r=>r.done).length,1);});
 test('cycle stats track topic completion independently of rounds',()=>{const p=syllabus();const scope=m.createCycle(p,{name:'Revision',start:'2027-01-01',offsets:[0],scope:'Topic A'});p.nodes.find(x=>x.id==='Topic A').rounds[0].done='2027-01-01';assert.equal(m.cycleStats(m.dueRounds(p).filter(r=>r.cycle===scope.id)).completeTopics,1);});
 test('handles invalid data without introducing loops, bounds bank counts',()=>{const p=syllabus();p.nodes[0].parent='Subtopic';p.banks=[{id:'1',topic:'invalid',name:'Question set',total:20,done:99}];const q=m.normalize({active:'p',plans:{p}}).plans.p;assert(!q.nodes[0].parent);assert.equal(q.banks[0].topic,'');assert.deepEqual(m.bankTotals(q),{done:20,total:20});assert(!m.isDate('2026-02-29'));});
+
+test('legacy nested links migrate to subjects, preserving bank counts and every revision date',()=>{
+ const m=require('../src/model.cjs');
+ const p=m.fresh();
+ p.nodes=[{id:'root',title:'Quant',parent:'',rounds:[]},{id:'leaf',title:'Probability',parent:'root',rounds:[{id:'old',due:'2026-12-19',number:1,done:'2026-12-20'}]}];
+ p.banks=[{id:'b',topic:'leaf',name:'Practice',total:17,done:6}];
+ const updated=m.normalize({version:1,plans:{default:p}}).plans.default;
+ assert.equal(updated.banks[0].topic,'root');
+ assert.equal(updated.banks[0].done,6);
+ assert.deepEqual(updated.nodes[1].rounds,[{id:'old',due:'2026-12-19',number:1,done:'2026-12-20',cycle:''}]);
+ const res={id:'reading',name:'Book',topic:'root',total:null,checks:{'one:1':'2026-12-20'}};
+ updated.materials.push(res);
+ updated.nodes[1].rounds.push({id:'next',due:'2026-12-25',number:2,done:'',cycle:''});
+ const reload=m.normalize({version:2,plans:{default:updated}}).plans.default;
+ assert.equal(m.stages(reload,'root').active,'one:2');
+ assert.equal(reload.materials[0].total,null);
+ assert.equal(reload.materials[0].checks['one:1'],'2026-12-20');
+ assert.equal(reload.materials[0].checks['one:2'],undefined);
+});

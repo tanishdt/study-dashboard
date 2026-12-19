@@ -23,18 +23,15 @@ After the source repository has a GitHub release, install and enable **Obsidian4
 
 ## Open the dashboard
 
-- **Study Dashboard: Open Study Dashboard** opens `Study Dashboard.md`, creating it in the vault root if needed.
-- **Study Dashboard: Insert syllabus dashboard** inserts the dashboard into the active Markdown editor. Use Reading view or Live Preview; Source mode shows the block text.
-- To add the block yourself:
-
-  <pre><code>```study-planner-dashboard
-  ```</code></pre>
-
-Use **New plan** for each course, exam, personal project, or semester. The dashboard always opens on the last active plan. Use **Rename** without affecting any subjects, cycles, or question banks. Separate plans do not share records.
+- Run **Study Dashboard: Insert Study Dashboard** in the note where you want a dashboard. Choose **Create a new dashboard** for a separate course or exam, or **Link an existing plan** to reuse a dashboard and all its data. The command inserts the linked block itself. You do not need to copy a plan ID.
+- **Study Dashboard: Open Study Dashboard** opens the default note. If an old note contains an unlinked dashboard block, choose **Set up dashboard → Link an existing plan** to reconnect the original data (often named **My study plan**), or create another separate dashboard. More than one old blank dashboard in the same note uses that note’s saved link.
+- Use Reading view or Live Preview to see the dashboard; Source mode shows the block text. The note title is Obsidian’s own title.
+- To make separate **CFA** and **CA** dashboards, run the insert command in each of those notes and create a different dashboard in each. They keep their own subjects, resources, revision cycles and preferences even when both notes are open or Obsidian restarts. An inserted block remains linked if the note is renamed.
+- If you intentionally want to show the same plan in two notes, choose **Link an existing plan** in the second note. **Pin to note → Copy plan block** is also available for pasting into another note.
 
 ## 1. Build the syllabus
 
-In **Syllabus**, click **Add Subject** and give it a name. Every item has its own status: **Not started**, **In progress**, or **Done**. Under any item, click **Add …** to nest another item. You can start with a single level and add detail later. Parent items collapse individually. Find an item by name or filter by status; ancestor paths remain visible so you can see where it belongs.
+At the top, click **+ Subject** and give it a name. Every item has its own status: **Not started**, **In progress**, or **Done**. Under any item, click **Add …** to nest another item. You can start with a single level and add detail later. Parent items collapse individually. Find an item by name or filter by status; ancestor paths remain visible so you can see where it belongs.
 
 Click **Customize** to change **Top-level label** and the list of **Nested labels**:
 
@@ -77,21 +74,23 @@ A topic can be part of several cycles at the same time. Finishing a round in **F
 
 If you start **Fixed Income first pass** on 1 January with offsets `0, 7, 30`, Round 1 is due 1 January, Round 2 on 8 January, and Round 3 on 31 January. You can start another **Mock review** cycle on 6 January for only **Duration**. Marking Duration done in Mock review does not change any round in Fixed Income first pass.
 
-## 3. Track question banks
+To add an existing subject to a cycle already underway, open **Edit cycle → Attach existing subject**. This schedules only topics that have not been scheduled in that cycle, using its original start date and offsets. Earlier completion history and due dates stay as they were; newly attached rounds can already be overdue.
 
-Choose **Add question bank**. Enter a clear label, the number of questions, how many are complete, a linked syllabus item if useful, and optional notes. For example: **Schweser — Fixed Income, end-of-reading**, 84 total and 19 completed, linked to **Fixed Income**.
+## 3. Reading, question banks, and revision stages
 
-- **+1** increments a completed count without opening the form, and stops once the bank is complete.
-- Use **Edit** to enter bulk progress, correct the total, change the link, enrich the notes, or remove a bank.
-- **In progress** shows unfinished banks and **Completed** shows only fully finished banks.
-- A bank completing does not set a syllabus item or revision round to Done.
-- Overall practice progress is completed questions divided by total questions across banks. The app tracks totals, not individual question IDs; keep separate banks or notes if you need individual misses or flags.
+**What to revise next** is the top workspace. Each subject shows the first pending stage from its active cycles, its round progress, and the next unfinished reading or question bank. The stage selector can show another round without changing the schedule. If there is no scheduled revision yet, the checklist is scoped to **Before first revision**.
+
+- Add reading material or a question bank from the quick actions at the top. Give it a name and link it to a **subject**, not to a chapter or topic. Reading material can be a textbook, notes, a PDF, or a lecture series.
+- Check **Optional** to include counts and notes. A count is not required. When a question count is set, **+1** updates the cumulative count separately from the round’s Done checkbox.
+- The resource checkbox appears in both the top workspace and the lower list. Check it in either place and both reflect the new state immediately. The checkbox is scoped to that named cycle and round, so future rounds start unchecked and completed rounds keep their history.
+- Completing a book or a bank does not mark the syllabus topics reviewed or change their due dates. Use **Done** in the revision queue to complete a topic’s scheduled revision. Review past rounds with the subject’s stage selector.
+- The lower sections appear in this order: **Syllabus → Reading Material → Question banks**. Existing topic-linked banks migrate to their parent subject; original question totals and counts are preserved. Existing topic and cycle completion dates are unchanged.
 
 ## 4. Customize layout and graphs
 
-Open **Customize** to edit labels, default one-off revision offsets, and the desktop grid. Use arrows to reorder panels and checkboxes to show or hide them. Narrow panes automatically use one column. Progress chart height is adjustable from 120 to 420 px, with five accent options and a choice between percentages and completed/total counts. Each plan remembers its own preferences. Revision cards and question banks also show progress bars with exact counts.
+Open **Customize** to edit labels, default one-off revision offsets, and the desktop grid. Use arrows to reorder Revision cycles and Progress, and checkboxes to show or hide lower panels. Narrow panes automatically use one column. Progress chart height is adjustable from 120 to 420 px, with five accent options and a choice between percentages and completed/total counts. Each plan remembers its own preferences. Revision cards and question banks also show progress bars with exact counts.
 
-Revision cycles and Syllabus are full-width reading sections. Progress and Question banks can share a row in the two-column layout when adjacent. A hidden panel’s data remains in the plan. Use **Customize** to show it again.
+Revision cycles and Syllabus are full-width reading sections. The revision workspace adapts from a subject-by-subject table on wide panels to stacked cards in narrow panes. A hidden panel’s data remains in the plan. Use **Customize** to show it again.
 
 ## Storage, privacy and backing up
 
@@ -109,6 +108,6 @@ npm run build
 npm test
 ```
 
-The tree includes reproducible sources under `src/`, model tests, a built plugin, and an optional Chromium UI integration test (`tests/browser.cjs`; set `PLAYWRIGHT_DIR` and `CHROMIUM_PATH` for an external Playwright install). To publish, push this tree to the dedicated repository, then push tag `v1.0.0`. The GitHub workflow validates the manifest, builds the plugin, runs tests, and attaches `main.js`, `manifest.json`, and `styles.css` to the release.
+The tree includes reproducible sources under `src/`, model tests, a built plugin, and an optional Chromium UI integration test (`tests/browser.cjs`; set `PLAYWRIGHT_DIR` and `CHROMIUM_PATH` for an external Playwright install). To publish, push this tree to the dedicated repository, then push tag `v1.1.0`. The GitHub workflow validates the manifest, builds the plugin, runs tests, and attaches `main.js`, `manifest.json`, and `styles.css` to the release.
 
 Created by **[Tanish Vijay](https://tanish.digital)**. MIT licensed. When reusing or redistributing the source, retain its attribution and the MIT copyright and license notice.

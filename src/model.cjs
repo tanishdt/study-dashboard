@@ -1,5 +1,5 @@
 const statuses = ['Not started','In progress','Done'];
-const sections = ['revisions','overview','syllabus','banks'];
+const sections = ['revisions','overview','syllabus','materials','banks'];
 const colors = ['#2674d4','#087e5e','#a35403','#8c45b5','#bd3d62'];
 const day = (d=new Date()) => [d.getFullYear(),d.getMonth()+1,d.getDate()].map((v,i)=>String(v).padStart(i?2:4,'0')).join('-');
 function afterDays(delta, from=new Date()) { const d=new Date(from); d.setDate(d.getDate()+delta); return day(d); }
@@ -7,10 +7,10 @@ const str = (x,max=100)=>typeof x==='string'?x.trim().slice(0,max):'';
 const isDate = x => /^\d{4}-\d\d-\d\d$/.test(x ?? '') && Number.isFinite(Date.parse(x+'T12:00:00')) && day(new Date(x+'T12:00:00'))===x;
 const clamp = (x,lo,hi,def=lo) => Number.isFinite(Number(x))?Math.min(hi,Math.max(lo,Math.round(Number(x)))):def;
 const prefs = () => ({label:'Subject',levels:['Chapter','Topic','Subtopic','Learning outcome'],revisionDays:[1,7,30],order:[...sections],hidden:[],columns:2,height:210,showPercent:true,color:'#2674d4'});
-const fresh = (name='My study plan') => ({name,nodes:[],banks:[],cycles:[],prefs:prefs()});
+const fresh = (name='My study plan') => ({name,nodes:[],banks:[],materials:[],cycles:[],prefs:prefs()});
 const id = () => Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)), n=>n.toString(16).padStart(8,'0')).join('');
 function normalize(raw){
-  const output={version:1,active:'',plans:{}};
+  const output={version:2,active:'',plans:{},notePlans:{}};
   if(raw && typeof raw==='object' && raw.plans && typeof raw.plans==='object') {
     for(const [key,p] of Object.entries(raw.plans)){
       if(!/^[\w-]{1,80}$/.test(key)||!Object.hasOwn(raw.plans,key)||['__proto__','constructor','prototype'].includes(key)||!p||typeof p!=='object') continue;
@@ -44,15 +44,36 @@ function normalize(raw){
       }
       const ids=new Set();
       out.banks=(Array.isArray(p.banks)?p.banks:[]).filter(b=>b&&str(b.id)&&str(b.name)&&!ids.has(b.id)&&ids.add(b.id)).map(b=>{
-        const total=clamp(b.total,1,100000,1);
-        return {id:b.id,topic:nodes.has(b.topic)?b.topic:'',name:str(b.name),total,done:clamp(b.done,0,total),notes:str(b.notes,500)};
+        const total=b.total==null?null:clamp(b.total,1,100000,1);
+        return {id:b.id,topic:subjectId(b.topic,nodes),name:str(b.name),total,done:clamp(b.done,0,total),notes:str(b.notes,500),checks:cleanChecks(b.checks)};
       });
+      const materialIds=new Set();
+      out.materials=(Array.isArray(p.materials)?p.materials:[]).filter(m=>m&&str(m.id)&&str(m.name)&&!materialIds.has(m.id)&&materialIds.add(m.id)).map(m=>({id:m.id,name:str(m.name),topic:subjectId(m.topic,nodes),total:m.total==null?null:clamp(m.total,1,100000,1),notes:str(m.notes,500),checks:cleanChecks(m.checks)}));
       output.plans[key]=out;
     }
   }
   if(!Object.keys(output.plans).length)output.plans.default=fresh();
   output.active=typeof raw?.active==='string'&&Object.hasOwn(output.plans,raw.active)?raw.active:Object.keys(output.plans)[0];
+  output.notePlans=Object.fromEntries(Object.entries(raw?.notePlans??{}).filter(([path,k])=>path&&typeof k==='string'&&Object.hasOwn(output.plans,k)));
   return output;
+}
+function subjectId(id,nodes){
+  let n=nodes.get(id);while(n?.parent)n=nodes.get(n.parent);return n?.id??'';
+}
+function cleanChecks(value){
+  return Object.fromEntries(Object.entries(value&&typeof value==='object'?value:{}).filter(([key,date])=>/^(?:baseline|(?:one|[\w-]{1,100}):[0-9]+)$/.test(key)&&isDate(date)));
+}
+function stages(plan,subject){
+  const ids=subtree(plan,subject), groups=new Map(), cycles=new Map(plan.cycles.map(c=>[c.id,c]));
+  for(const r of dueRounds(plan)) {
+    if(!ids.has(r.node.id)||cycles.get(r.cycle)?.archived)continue;
+    const num=r.number||r.node.rounds.filter(x=>x.cycle===r.cycle).findIndex(x=>x.id===r.id)+1;
+    const key=(r.cycle||'one')+':'+num;
+    if(!groups.has(key))groups.set(key,{key,name:(cycles.get(r.cycle)?.name??'One-off')+' · Round '+num,rows:[]});
+    groups.get(key).rows.push(r);
+  }
+  const list=[...groups.values()];
+  return {active:(list.find(stage=>stage.rows.some(r=>!r.done))??list.at(-1))?.key??'baseline',list};
 }
 function children(plan,node){return plan.nodes.filter(n=>n.parent===node);}
 function subtree(plan,node){const list=new Set([node]);let changed=true;while(changed){changed=false; for(const n of plan.nodes)if(n.parent&&list.has(n.parent)&&!list.has(n.id)){list.add(n.id);changed=true;}}return list;}
@@ -85,6 +106,16 @@ function createCycle(plan,{name,start,offsets,scope='',nodes=null}){
   for(const n of targets)addRounds(n,appliedOffsets,new Date(start+'T12:00:00'),cycle.id);
   return cycle;
 }
+function attachSubject(plan,cycleId,subjectId){
+  const cycle=plan.cycles.find(c=>c.id===cycleId);
+  const subject=plan.nodes.find(n=>n.id===subjectId&&!n.parent);
+  if(!cycle||!subject)return 0;
+  let added=0;
+  for(const n of leavesIn(plan,subject.id)){
+    if(addRounds(n,cycle.offsets,new Date(cycle.start+'T12:00:00'),cycle.id))added++;
+  }
+  return added;
+}
 function cycleStats(rows,today=day()){
   const pending=rows.filter(r=>!r.done);
   return {all:rows.length,complete:rows.length-pending.length,
@@ -93,4 +124,4 @@ function cycleStats(rows,today=day()){
     completeTopics:new Set(rows.filter(r=>r.done&&!pending.some(p=>p.node.id===r.node.id)).map(r=>r.node.id)).size};
 }
 function bankTotals(plan){return plan.banks.reduce((r,b)=>({done:r.done+b.done,total:r.total+b.total}),{done:0,total:0});}
-module.exports={statuses,sections,colors,day,afterDays,str,isDate,clamp,prefs,fresh,id,normalize,children,subtree,tally,dueRounds,addRounds,cleanOffsets,leavesIn,createCycle,cycleStats,bankTotals};
+module.exports={attachSubject,stages,subjectId,statuses,sections,colors,day,afterDays,str,isDate,clamp,prefs,fresh,id,normalize,children,subtree,tally,dueRounds,addRounds,cleanOffsets,leavesIn,createCycle,cycleStats,bankTotals};

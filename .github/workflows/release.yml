@@ -29,4 +29,4 @@ jobs:
         run: |
           tag="v$(node -p 'require("./manifest.json").version')"
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
-          gh release create "$tag" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "Study Dashboard ${tag#v}" --notes "First Study Dashboard release: named revision cycles, adaptable syllabus, and linked question-bank tracking. Study Log is a separate plugin."
+          gh release create "$tag" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "Study Dashboard ${tag#v}" --notes "A redesigned revision board shows each subject's active round, reading materials and question banks. Create or link a plan per Obsidian note and keep different plans open side by side. See the README for upgrade and usage details."

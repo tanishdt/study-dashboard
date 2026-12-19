@@ -7,7 +7,7 @@ var __commonJS = (cb, mod) => function __require() {
 var require_model = __commonJS({
   "src/model.cjs"(exports2, module2) {
     var statuses = ["Not started", "In progress", "Done"];
-    var sections = ["revisions", "overview", "syllabus", "banks"];
+    var sections = ["revisions", "overview", "syllabus", "materials", "banks"];
     var colors = ["#2674d4", "#087e5e", "#a35403", "#8c45b5", "#bd3d62"];
     var day = (d = /* @__PURE__ */ new Date()) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((v, i) => String(v).padStart(i ? 2 : 4, "0")).join("-");
     function afterDays(delta, from = /* @__PURE__ */ new Date()) {
@@ -19,10 +19,10 @@ var require_model = __commonJS({
     var isDate = (x) => /^\d{4}-\d\d-\d\d$/.test(x ?? "") && Number.isFinite(Date.parse(x + "T12:00:00")) && day(/* @__PURE__ */ new Date(x + "T12:00:00")) === x;
     var clamp = (x, lo, hi, def = lo) => Number.isFinite(Number(x)) ? Math.min(hi, Math.max(lo, Math.round(Number(x)))) : def;
     var prefs = () => ({ label: "Subject", levels: ["Chapter", "Topic", "Subtopic", "Learning outcome"], revisionDays: [1, 7, 30], order: [...sections], hidden: [], columns: 2, height: 210, showPercent: true, color: "#2674d4" });
-    var fresh = (name = "My study plan") => ({ name, nodes: [], banks: [], cycles: [], prefs: prefs() });
+    var fresh = (name = "My study plan") => ({ name, nodes: [], banks: [], materials: [], cycles: [], prefs: prefs() });
     var id = () => Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, "0")).join("");
     function normalize(raw) {
-      const output = { version: 1, active: "", plans: {} };
+      const output = { version: 2, active: "", plans: {}, notePlans: {} };
       if (raw && typeof raw === "object" && raw.plans && typeof raw.plans === "object") {
         for (const [key, p] of Object.entries(raw.plans)) {
           if (!/^[\w-]{1,80}$/.test(key) || !Object.hasOwn(raw.plans, key) || ["__proto__", "constructor", "prototype"].includes(key) || !p || typeof p !== "object") continue;
@@ -77,15 +77,38 @@ var require_model = __commonJS({
           }
           const ids = /* @__PURE__ */ new Set();
           out.banks = (Array.isArray(p.banks) ? p.banks : []).filter((b) => b && str(b.id) && str(b.name) && !ids.has(b.id) && ids.add(b.id)).map((b) => {
-            const total = clamp(b.total, 1, 1e5, 1);
-            return { id: b.id, topic: nodes.has(b.topic) ? b.topic : "", name: str(b.name), total, done: clamp(b.done, 0, total), notes: str(b.notes, 500) };
+            const total = b.total == null ? null : clamp(b.total, 1, 1e5, 1);
+            return { id: b.id, topic: subjectId(b.topic, nodes), name: str(b.name), total, done: clamp(b.done, 0, total), notes: str(b.notes, 500), checks: cleanChecks(b.checks) };
           });
+          const materialIds = /* @__PURE__ */ new Set();
+          out.materials = (Array.isArray(p.materials) ? p.materials : []).filter((m) => m && str(m.id) && str(m.name) && !materialIds.has(m.id) && materialIds.add(m.id)).map((m) => ({ id: m.id, name: str(m.name), topic: subjectId(m.topic, nodes), total: m.total == null ? null : clamp(m.total, 1, 1e5, 1), notes: str(m.notes, 500), checks: cleanChecks(m.checks) }));
           output.plans[key] = out;
         }
       }
       if (!Object.keys(output.plans).length) output.plans.default = fresh();
       output.active = typeof raw?.active === "string" && Object.hasOwn(output.plans, raw.active) ? raw.active : Object.keys(output.plans)[0];
+      output.notePlans = Object.fromEntries(Object.entries(raw?.notePlans ?? {}).filter(([path, k]) => path && typeof k === "string" && Object.hasOwn(output.plans, k)));
       return output;
+    }
+    function subjectId(id2, nodes) {
+      let n = nodes.get(id2);
+      while (n?.parent) n = nodes.get(n.parent);
+      return n?.id ?? "";
+    }
+    function cleanChecks(value) {
+      return Object.fromEntries(Object.entries(value && typeof value === "object" ? value : {}).filter(([key, date]) => /^(?:baseline|(?:one|[\w-]{1,100}):[0-9]+)$/.test(key) && isDate(date)));
+    }
+    function stages(plan, subject) {
+      const ids = subtree(plan, subject), groups = /* @__PURE__ */ new Map(), cycles = new Map(plan.cycles.map((c) => [c.id, c]));
+      for (const r of dueRounds(plan)) {
+        if (!ids.has(r.node.id) || cycles.get(r.cycle)?.archived) continue;
+        const num = r.number || r.node.rounds.filter((x) => x.cycle === r.cycle).findIndex((x) => x.id === r.id) + 1;
+        const key = (r.cycle || "one") + ":" + num;
+        if (!groups.has(key)) groups.set(key, { key, name: (cycles.get(r.cycle)?.name ?? "One-off") + " \xB7 Round " + num, rows: [] });
+        groups.get(key).rows.push(r);
+      }
+      const list = [...groups.values()];
+      return { active: (list.find((stage) => stage.rows.some((r) => !r.done)) ?? list.at(-1))?.key ?? "baseline", list };
     }
     function children(plan, node) {
       return plan.nodes.filter((n) => n.parent === node);
@@ -133,6 +156,16 @@ var require_model = __commonJS({
       for (const n of targets) addRounds(n, appliedOffsets, /* @__PURE__ */ new Date(start + "T12:00:00"), cycle.id);
       return cycle;
     }
+    function attachSubject(plan, cycleId, subjectId2) {
+      const cycle = plan.cycles.find((c) => c.id === cycleId);
+      const subject = plan.nodes.find((n) => n.id === subjectId2 && !n.parent);
+      if (!cycle || !subject) return 0;
+      let added = 0;
+      for (const n of leavesIn(plan, subject.id)) {
+        if (addRounds(n, cycle.offsets, /* @__PURE__ */ new Date(cycle.start + "T12:00:00"), cycle.id)) added++;
+      }
+      return added;
+    }
     function cycleStats(rows, today = day()) {
       const pending = rows.filter((r) => !r.done);
       return {
@@ -148,14 +181,14 @@ var require_model = __commonJS({
     function bankTotals(plan) {
       return plan.banks.reduce((r, b) => ({ done: r.done + b.done, total: r.total + b.total }), { done: 0, total: 0 });
     }
-    module2.exports = { statuses, sections, colors, day, afterDays, str, isDate, clamp, prefs, fresh, id, normalize, children, subtree, tally, dueRounds, addRounds, cleanOffsets, leavesIn, createCycle, cycleStats, bankTotals };
+    module2.exports = { attachSubject, stages, subjectId, statuses, sections, colors, day, afterDays, str, isDate, clamp, prefs, fresh, id, normalize, children, subtree, tally, dueRounds, addRounds, cleanOffsets, leavesIn, createCycle, cycleStats, bankTotals };
   }
 });
 
 // src/main.cjs
 var { Plugin, MarkdownRenderChild, Modal, Notice } = require("obsidian");
 var M = require_model();
-var titles = { overview: "Progress", syllabus: "Syllabus", revisions: "Revision cycles", banks: "Question banks" };
+var titles = { overview: "Progress", syllabus: "Syllabus", revisions: "Revision cycles", materials: "Reading Material", banks: "Question banks" };
 function el(p, t, text, cls) {
   const e = p.ownerDocument.createElement(t);
   if (text !== void 0) e.textContent = text;
@@ -238,18 +271,72 @@ module.exports = class StudyPlanner extends Plugin {
     this.writes = Promise.resolve();
     this.registerMarkdownCodeBlockProcessor("study-planner-dashboard", (source, root, ctx) => {
       const fixed = /^\s*plan:\s*([\w-]{1,80})\s*$/m.exec(source)?.[1];
-      ctx.addChild(new Board(root, this, fixed));
+      ctx.addChild(new Board(root, this, fixed, ctx.sourcePath));
     });
-    this.addCommand({ id: "insert-dashboard", name: "Insert syllabus dashboard", editorCallback: (ed) => ed.replaceSelection("\n```study-planner-dashboard\n```\n") });
+    this.addCommand({ id: "insert-dashboard", name: "Insert Study Dashboard", editorCallback: (ed) => {
+      const snapshot = { from: ed.getCursor?.("from"), to: ed.getCursor?.("to"), selection: ed.getSelection?.() };
+      this.setupPlan(async (key) => {
+        const block = "\n```study-planner-dashboard\nplan: " + key + "\n```\n";
+        if (snapshot.from && snapshot.to && ed.replaceRange) {
+          if (ed.getRange(snapshot.from, snapshot.to) !== snapshot.selection) {
+            new Notice("The selected text changed. Run Insert Study Dashboard again.");
+            return false;
+          }
+          ed.replaceRange(block, snapshot.from, snapshot.to);
+        } else ed.replaceSelection(block);
+      });
+    } });
+    if (this.app.vault?.on && this.registerEvent) this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      const affected = (e) => e === oldPath || e.startsWith(oldPath + "/");
+      const rename = (path) => file.path + path.slice(oldPath.length);
+      for (const view of this.views) if (view.path && affected(view.path)) view.path = rename(view.path);
+      if (Object.keys(this.data.notePlans).some(affected)) this.write((d) => {
+        for (const [path, key] of Object.entries(d.notePlans)) if (affected(path)) {
+          delete d.notePlans[path];
+          Object.defineProperty(d.notePlans, rename(path), { value: key, enumerable: true, configurable: true, writable: true });
+        }
+      }).catch(() => new Notice("Could not move this note\u2019s dashboard link."));
+    }));
     this.addCommand({ id: "open-dashboard-note", name: "Open Study Dashboard", callback: async () => {
       try {
         let file = this.app.vault.getAbstractFileByPath("Study Dashboard.md");
-        if (!file) file = await this.app.vault.create("Study Dashboard.md", "# Study Dashboard\n\n```study-planner-dashboard\n```\n");
+        if (!file) file = await this.app.vault.create("Study Dashboard.md", "```study-planner-dashboard\n```\n");
         await this.app.workspace.getLeaf(false).openFile(file);
       } catch {
-        new Notice("Could not open the dashboard note. Use Insert syllabus dashboard in a Markdown note.");
+        new Notice("Could not open the dashboard note. Use Insert Study Dashboard in a Markdown note.");
       }
     } });
+  }
+  setupPlan(attach) {
+    const entries = Object.entries(this.data.plans);
+    new Editor(this.app, "Set up this dashboard", (f) => {
+      const mode = select(f, "Dashboard setup", [["new", "Create a new dashboard"], ["link", "Link an existing plan"]], "new");
+      const name = field(f, "Dashboard name", "");
+      name.maxLength = 100;
+      const existing = select(f, "Existing plan", entries.map(([id, p]) => [id, p.name]), entries[0]?.[0]);
+      const sync = () => {
+        name.parentElement.hidden = mode.value !== "new";
+        name.required = mode.value === "new";
+        existing.parentElement.hidden = mode.value !== "link";
+      };
+      mode.addEventListener("change", sync);
+      sync();
+      return async () => {
+        if (mode.value === "link") return this.data.plans[existing.value] ? attach(existing.value) : false;
+        const title = M.str(name.value);
+        if (!title) return false;
+        const key = M.id();
+        await this.write((d) => {
+          d.plans[key] = M.fresh(title);
+        });
+        return attach(key);
+      };
+    }).open();
+  }
+  bindNote(path, key) {
+    return this.write((d) => {
+      Object.defineProperty(d.notePlans, path, { value: key, enumerable: true, configurable: true, writable: true });
+    });
   }
   write(mutator) {
     const job = this.writes.then(async () => {
@@ -266,17 +353,19 @@ module.exports = class StudyPlanner extends Plugin {
   }
 };
 var Board = class extends MarkdownRenderChild {
-  constructor(root, plugin, fixed) {
+  constructor(root, plugin, fixed, path) {
     super(root);
     this.root = root;
     this.plugin = plugin;
     this.fixed = fixed;
+    this.path = path;
     this.collapsed = /* @__PURE__ */ new Set();
     this.query = "";
     this.status = "";
     this.rev = "pending";
     this.cycle = "active";
     this.bank = "all";
+    this.stage = /* @__PURE__ */ new Map();
   }
   onload() {
     this.plugin.views.add(this);
@@ -289,8 +378,9 @@ var Board = class extends MarkdownRenderChild {
     new Editor(this.plugin.app, title, form).open();
   }
   change(fn) {
+    const key = this.key;
     return this.plugin.write((data) => {
-      if (data.plans[this.key]) fn(data.plans[this.key], data);
+      if (data.plans[key]) fn(data.plans[key], data);
     });
   }
   choose(fn) {
@@ -303,34 +393,54 @@ var Board = class extends MarkdownRenderChild {
     const cursor = fieldKey === "search" ? focus.selectionStart : null;
     r.replaceChildren();
     r.classList.add("spl-root");
-    const d = this.plugin.data;
-    this.key = this.fixed && Object.hasOwn(d.plans, this.fixed) ? this.fixed : d.active;
-    const p = d.plans[this.key];
+    const d = this.plugin.data, bound = this.path && Object.hasOwn(d.notePlans, this.path) ? d.notePlans[this.path] : "";
+    this.key = this.fixed || bound || "";
+    const p = Object.hasOwn(d.plans, this.key) ? d.plans[this.key] : null;
     this.plan = p;
-    if (this.fixed && !Object.hasOwn(d.plans, this.fixed)) el(r, "p", "This pinned plan no longer exists. Showing the active plan instead.", "spl-muted");
+    if (!p) {
+      const empty = el(r, "section", void 0, "spl-workbench");
+      el(empty, "h2", this.fixed ? "Dashboard plan unavailable" : "Set up this dashboard");
+      el(empty, "p", this.fixed ? "The plan linked in this block is missing. Reinsert a dashboard block to choose another plan." : "Create a separate dashboard for this note, or link an existing plan without losing its data.");
+      if (!this.fixed && this.path) btn(empty, "Set up dashboard", () => this.plugin.setupPlan((key) => this.plugin.bindNote(this.path, key)), "mod-cta");
+      else if (!this.fixed) el(empty, "p", "Open a Markdown note and run Insert Study Dashboard to link a plan.", "spl-muted");
+      return;
+    }
     r.style.setProperty("--spl-accent", p.prefs.color);
     const top = el(r, "header", void 0, "spl-head");
-    const name = el(top, "div");
-    el(name, "h2", "Study Dashboard");
-    el(name, "p", "Syllabus \xB7 revision \xB7 practice", "spl-muted");
     const controls = el(top, "div", void 0, "spl-actions");
     const choices = Object.entries(d.plans).map(([k, v]) => [k, v.name]);
     const chosen = select(controls, "Study plan", choices, this.key);
-    chosen.disabled = !!this.fixed && Object.hasOwn(d.plans, this.fixed);
-    chosen.addEventListener("change", () => {
-      this.query = "";
-      this.status = "";
-      this.cycle = "active";
-      this.choose(this.plugin.write((x) => {
-        x.active = chosen.value;
-      }));
+    chosen.disabled = true;
+    btn(controls, "Rename", () => this.planEditor());
+    btn(controls, "Pin to note", () => {
+      const clip = new Modal(this.plugin.app);
+      clip.onOpen = () => {
+        el(clip.contentEl, "h2", "Pin " + p.name);
+        el(clip.contentEl, "p", "Paste this whole block into the note for this plan. It will stay on this plan when you switch others.");
+        const value = field(clip.contentEl, "Dashboard block", "```study-planner-dashboard\nplan: " + this.key + "\n```", "textarea");
+        value.readOnly = true;
+        value.rows = 4;
+        value.focus();
+        value.select();
+        btn(clip.contentEl, "Copy plan block", async () => {
+          try {
+            await navigator.clipboard.writeText(value.value);
+            clip.close();
+            new Notice("Plan block copied.");
+          } catch {
+            value.focus();
+            value.select();
+            new Notice("Copy the selected block with your usual Copy shortcut.");
+          }
+        }, "mod-cta");
+      };
+      clip.open();
     });
-    btn(controls, "New plan", () => this.planEditor(false));
-    btn(controls, "Rename", () => this.planEditor(true));
     btn(controls, "Customize", () => this.customize());
+    this.workbench(r);
     const grid = el(r, "div", void 0, "spl-grid");
     grid.dataset.columns = p.prefs.columns;
-    for (const sec of p.prefs.order) {
+    for (const sec of [...p.prefs.order.filter((s) => s === "revisions" || s === "overview"), "syllabus", "materials", "banks"]) {
       if (p.prefs.hidden.includes(sec)) continue;
       const card = el(grid, "section", void 0, "spl-card spl-" + sec);
       card.setAttribute("aria-label", titles[sec]);
@@ -347,20 +457,16 @@ var Board = class extends MarkdownRenderChild {
       }
     }
   }
-  planEditor(rename) {
-    this.edit(rename ? "Rename plan" : "New study plan", (form) => {
-      const name = field(form, "Plan name", rename ? this.plan.name : "");
+  planEditor() {
+    this.edit("Rename plan", (form) => {
+      const name = field(form, "Plan name", this.plan.name);
       name.required = true;
       name.maxLength = 100;
       return async () => {
         if (!M.str(name.value)) return false;
-        await (rename ? this.change((p) => {
+        await this.change((p) => {
           p.name = M.str(name.value);
-        }) : this.plugin.write((d) => {
-          const k = M.id();
-          d.plans[k] = M.fresh(M.str(name.value));
-          d.active = k;
-        }));
+        });
       };
     });
   }
@@ -382,7 +488,7 @@ var Board = class extends MarkdownRenderChild {
       const color = select(f, "Progress accent", M.colors.map((c, i) => [c, ["Blue", "Green", "Amber", "Purple", "Rose"][i]]), current.color);
       const order = [...current.order], hidden = new Set(current.hidden);
       const holder = el(f, "div", void 0, "spl-order");
-      el(f, "p", "Use the panel arrows to reorder. Uncheck a panel to hide it.", "spl-muted");
+      el(f, "p", "Use the arrows to reorder Progress and Revision cycles. Syllabus, Reading Material, and Question banks stay in that order. Uncheck a panel to hide it.", "spl-muted");
       const drawOrder = () => {
         holder.replaceChildren();
         order.forEach((sec, i) => {
@@ -395,7 +501,8 @@ var Board = class extends MarkdownRenderChild {
               drawOrder();
             });
             b.setAttribute("aria-label", "Move " + titles[sec] + (offset === -1 ? " up" : " down"));
-            b.disabled = i + offset < 0 || i + offset >= order.length;
+            b.hidden = !["revisions", "overview"].includes(sec);
+            b.disabled = i + offset < 0 || i + offset >= order.length || !["revisions", "overview"].includes(order[i + offset]);
           }
         });
       };
@@ -451,7 +558,6 @@ var Board = class extends MarkdownRenderChild {
     }
   }
   syllabus(card, head) {
-    btn(head, "Add " + this.label(0), () => this.nodeEditor("", 0));
     const filters = el(card, "div", void 0, "spl-actions");
     const search = field(filters, "Find a syllabus item", this.query, "search");
     search.dataset.splFocus = "search";
@@ -671,6 +777,10 @@ var Board = class extends MarkdownRenderChild {
       if (old) {
         const archived = toggle(f, "Archive cycle (keep its completion history)", old.archived);
         el(f, "p", "Archiving removes the cycle from the active queue but never deletes its rounds. To move an upcoming round, use its Edit button.", "spl-muted");
+        const available = M.children(this.plan, "").filter((x) => M.leavesIn(this.plan, x.id).some((n) => !n.rounds.some((r) => r.cycle === old.id)));
+        const subject = select(f, "Attach existing subject", [["", "No change"], ...available.map((x) => [x.id, x.title])], "");
+        subject.disabled = !available.length;
+        if (available.length) el(f, "p", "Schedules missing topics from this subject using the original cycle start and offsets. Existing rounds do not change. New rounds can already be overdue.", "spl-muted");
         return () => {
           if (!M.str(name.value)) return false;
           return this.change((p) => {
@@ -678,6 +788,7 @@ var Board = class extends MarkdownRenderChild {
             if (c) {
               c.name = name.value;
               c.archived = archived.checked;
+              if (subject.value) M.attachSubject(p, c.id, subject.value);
             }
           });
         };
@@ -723,64 +834,154 @@ var Board = class extends MarkdownRenderChild {
       };
     });
   }
+  workbench(root, controls) {
+    const p = this.plan;
+    const top = el(root, "section", void 0, "spl-workbench");
+    top.setAttribute("aria-label", "Current revisions by subject");
+    const h = el(top, "div", void 0, "spl-hero");
+    const text = el(h, "div");
+    el(text, "span", "REVISION WORKSPACE", "spl-kicker");
+    el(text, "h2", "What to revise next");
+    el(text, "p", "See what is due, what to read, and what to practise for each subject.");
+    const all = el(h, "div", void 0, "spl-hero-tally"), rows = M.dueRounds(p).filter((r) => !p.cycles.some((c) => c.id === r.cycle && c.archived));
+    const stat = M.cycleStats(rows);
+    for (const [value, label] of [[stat.overdue, "Overdue"], [stat.dueToday, "Due today"], [stat.complete, "Rounds done"]]) {
+      const box = el(all, "div");
+      el(box, "strong", String(value));
+      el(box, "small", label);
+    }
+    const quick = el(top, "div", void 0, "spl-quick spl-actions");
+    btn(quick, "+ " + this.label(0), () => this.nodeEditor("", 0), "mod-cta");
+    btn(quick, "+ Reading material", () => this.resourceEditor("materials"));
+    btn(quick, "+ Question bank", () => this.resourceEditor("banks"));
+    const cards = el(top, "div", void 0, "spl-work-grid");
+    for (const subject of M.children(p, "")) {
+      const data = M.stages(p, subject.id), selection = this.stage.get(this.key + ":" + subject.id) ?? "", selected = data.list.find((v) => v.key === selection) || data.list.find((v) => v.key === data.active);
+      const card = el(cards, "article", void 0, "spl-subject");
+      el(card, "h3", subject.title);
+      const opt = select(card, "Revision stage for " + subject.title, [["", "Follow next pending round"], ...data.list.map((v) => [v.key, v.name])], selection && data.list.some((v) => v.key === selection) ? selection : "");
+      opt.disabled = !data.list.length;
+      opt.addEventListener("change", () => {
+        this.stage.set(this.key + ":" + subject.id, opt.value);
+        this.draw();
+      });
+      const info = el(card, "div", void 0, "spl-stage");
+      el(info, "strong", selected?.name ?? "Before first revision");
+      if (selected) {
+        const done = selected.rows.filter((r) => r.done).length;
+        el(info, "span", done + " / " + selected.rows.length + " topic rounds done", "spl-muted");
+      } else el(info, "span", "No revision rounds scheduled", "spl-muted");
+      const stage = selected?.key ?? "baseline", reading = p.materials.filter((x) => x.topic === subject.id), questions = p.banks.filter((x) => x.topic === subject.id);
+      const nextReading = reading.find((x) => !x.checks[stage]), nextBank = questions.find((x) => !x.checks[stage]);
+      const next = nextReading ?? nextBank, step = el(info, "div", void 0, "spl-milestone");
+      el(step, "span", nextReading ? "Reading material" : nextBank ? "Question banks" : reading.length || questions.length ? "Done" : "No resources linked", "spl-kicker");
+      if (next) el(step, "strong", next.name);
+      else if (reading.length || questions.length) el(step, "strong", "Reading and practice complete");
+      for (const [key, title] of [["materials", "Reading material"], ["banks", "Question banks"]]) {
+        const group = el(card, "div", void 0, "spl-subject-resources");
+        el(group, "span", title, "spl-kicker");
+        const resources = key === "materials" ? reading : questions;
+        if (resources.length) {
+          const done = resources.filter((x) => x.checks[stage]).length;
+          el(group, "small", done === resources.length ? "Done" : done + " / " + resources.length + " done", "spl-muted");
+        }
+        if (!resources.length) {
+          el(group, "small", "Nothing linked yet", "spl-muted");
+          continue;
+        }
+        for (const b of resources) this.checkResource(group, key, b, selected?.key ?? "baseline");
+      }
+    }
+    if (!cards.childElementCount) el(cards, "p", "Add a subject to get started. Then link reading material and question banks and set up a revision cycle.", "spl-muted");
+  }
+  checkResource(parent, key, b, stage) {
+    const checked = !!b.checks[stage];
+    const row = el(parent, "div", void 0, "spl-resource-check");
+    const cb = toggle(row, b.name, checked);
+    cb.setAttribute("aria-label", "Mark " + b.name + " done for " + (stage === "baseline" ? "before first revision" : "this round"));
+    cb.addEventListener("change", () => this.choose(this.change((p) => {
+      const found = p[key].find((x) => x.id === b.id);
+      if (found) {
+        if (cb.checked) found.checks[stage] = M.day();
+        else delete found.checks[stage];
+      }
+    })));
+    el(row, "span", checked ? "Done" : "Not done", checked ? "spl-indicator is-done" : "spl-indicator");
+  }
+  materials(card, head) {
+    this.resources(card, head, "materials");
+  }
   banks(card, head) {
-    btn(head, "Add question bank", () => this.bankEditor());
-    const f = select(head, "Practice", [["all", "All banks"], ["open", "In progress"], ["done", "Completed"]], this.bank);
-    f.addEventListener("change", () => {
-      this.bank = f.value;
-      this.draw();
-    });
-    const list = this.plan.banks.filter((b) => this.bank === "all" || (this.bank === "done" ? b.done === b.total : b.done < b.total));
-    if (!list.length) el(card, "p", "No question banks in this view.", "spl-muted");
-    for (const b of list) {
-      const row = el(card, "div", void 0, "spl-record");
-      const detail = el(row, "div", void 0, "spl-record-details");
-      const topic = this.plan.nodes.find((n) => n.id === b.topic);
-      el(detail, "strong", b.name);
-      el(detail, "span", b.done + " / " + b.total + " done" + (topic ? " \xB7 " + this.breadcrumb(topic) : "") + (b.done === b.total ? " \xB7 Completed" : ""), "spl-muted");
+    this.resources(card, head, "banks");
+  }
+  resources(card, head, key) {
+    const isBank = key === "banks";
+    if (!this.plan[key].length) el(card, "p", isBank ? "No question banks yet. Use the quick add above." : "No reading material yet. Use the quick add above.", "spl-muted");
+    for (const b of this.plan[key]) {
+      const row = el(card, "div", void 0, "spl-record"), detail = el(row, "div", void 0, "spl-record-details"), subject = this.plan.nodes.find((n) => n.id === b.topic && !n.parent);
+      const data = subject ? M.stages(this.plan, subject.id) : null, pick = data?.list.find((v) => v.key === this.stage.get(this.key + ":" + subject.id)) ?? data?.list.find((v) => v.key === data.active);
+      el(detail, "span", subject?.title ?? "Unlinked", "spl-kicker");
+      this.checkResource(detail, key, b, pick?.key ?? "baseline");
+      if (b.total != null) {
+        el(detail, "span", isBank ? b.done + " / " + b.total + " done" : b.total + " units", "spl-muted");
+        if (isBank) {
+          const bar = el(detail, "progress");
+          bar.max = b.total;
+          bar.value = b.done;
+          bar.setAttribute("aria-label", b.name + " question progress");
+          const increment = btn(row, "+1", () => this.choose(this.change((p) => {
+            const x = p.banks.find((x2) => x2.id === b.id);
+            if (x && x.total != null) x.done = Math.min(x.total, x.done + 1);
+          })));
+          increment.disabled = b.done >= b.total;
+        }
+      }
       if (b.notes) el(detail, "span", b.notes, "spl-muted");
-      const bar = el(detail, "progress");
-      bar.max = b.total;
-      bar.value = b.done;
-      bar.setAttribute("aria-label", b.name + " question progress");
-      const increment = btn(row, "+1", () => this.choose(this.change((p) => {
-        const x = p.banks.find((x2) => x2.id === b.id);
-        if (x) x.done = Math.min(x.total, x.done + 1);
-      })));
-      increment.disabled = b.done >= b.total;
-      btn(row, "Edit", () => this.bankEditor(b));
+      btn(row, "Edit", () => this.resourceEditor(key, b));
     }
   }
-  bankEditor(old) {
-    this.edit(old ? "Edit question bank" : "Add question bank", (f) => {
-      const n = field(f, "Question-bank name", old?.name ?? "");
+  resourceEditor(key, old) {
+    const bank = key === "banks", label = bank ? "question bank" : "reading material";
+    this.edit((old ? "Edit " : "Add ") + label, (f) => {
+      const n = field(f, bank ? "Question-bank name" : "Reading material name", old?.name ?? "");
       n.required = true;
       n.maxLength = 100;
-      const t = field(f, "Total questions", String(old?.total ?? 1), "number");
-      t.min = 1;
-      t.max = 1e5;
-      t.required = true;
-      const d = field(f, "Completed questions", String(old?.done ?? 0), "number");
-      d.min = 0;
-      d.max = Number(t.value);
-      d.required = true;
-      t.addEventListener("input", () => {
-        d.max = Number(t.value);
-      });
-      const topic = select(f, "Linked syllabus item", [["", "None"], ...this.plan.nodes.map((n2) => [n2.id, this.breadcrumb(n2)])], old?.topic ?? "");
-      const notes = field(f, "Notes", old?.notes ?? "", "textarea");
+      const subjects = M.children(this.plan, "");
+      const topic = select(f, "Linked subject", [["", "Select a subject"], ...subjects.map((s) => [s.id, s.title])], old?.topic ?? "");
+      topic.required = true;
+      if (!subjects.length) el(f, "p", "Add a subject in the dashboard before linking a resource.", "spl-muted");
+      const opt = el(f, "details", void 0, "spl-optional");
+      el(opt, "summary", "Optional");
+      opt.open = old?.total != null;
+      const total = field(opt, bank ? "Total questions" : "Total units", String(old?.total ?? ""), "number");
+      total.min = 1;
+      total.max = 1e5;
+      const done = bank ? field(opt, "Completed questions", String(old?.done ?? 0), "number") : null;
+      if (done) {
+        done.min = 0;
+        done.max = Number(total.value) || 0;
+        total.addEventListener("input", () => {
+          done.max = Number(total.value) || 0;
+          opt.open = true;
+          if (!total.value) done.value = "0";
+        });
+      }
+      const notes = field(opt, "Notes", old?.notes ?? "", "textarea");
       notes.maxLength = 500;
-      const del = old ? toggle(f, "Remove this question bank", false) : null;
+      const del = old ? toggle(f, "Remove this " + label, false) : null;
+      if (del) del.addEventListener("change", () => {
+        topic.required = !del.checked;
+      });
       return () => {
-        if (!M.str(n.value)) return false;
+        if (!M.str(n.value) || !del?.checked && !subjects.some((s) => s.id === topic.value)) return false;
         return this.change((p) => {
           if (del?.checked) {
-            p.banks = p.banks.filter((b) => b.id !== old.id);
+            p[key] = p[key].filter((b) => b.id !== old.id);
             return;
           }
-          const value = { id: old?.id ?? M.id(), name: n.value, total: Number(t.value), done: Number(d.value), topic: topic.value, notes: notes.value };
-          if (old) p.banks = p.banks.map((x) => x.id === old.id ? value : x);
-          else p.banks.push(value);
+          const value = { id: old?.id ?? M.id(), name: n.value, total: total.value ? Number(total.value) : null, done: Number(done?.value ?? 0), topic: topic.value, notes: notes.value, checks: old?.topic === topic.value ? old.checks : {} };
+          if (old) p[key] = p[key].map((x) => x.id === old.id ? value : x);
+          else p[key].push(value);
         });
       };
     });
