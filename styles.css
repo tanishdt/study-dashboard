@@ -89,3 +89,5 @@
 .spl-stage .spl-milestone strong{display:block;line-height:1.35}
 .spl-card-head h3{font-family:inherit;letter-spacing:-.02em}
 .spl-root button:disabled{cursor:default}
+.spl-shared-checks{margin:.35em 0;padding:.3em .55em;border:1px solid var(--background-modifier-border,#d2d9e6);border-radius:.5em}
+.spl-shared-checks summary{font-size:.78em;color:var(--text-muted,#546278);cursor:pointer}

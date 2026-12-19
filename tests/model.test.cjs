@@ -32,6 +32,28 @@ test('legacy nested links migrate to subjects, preserving bank counts and every 
  const reload=m.normalize({version:2,plans:{default:updated}}).plans.default;
  assert.equal(m.stages(reload,'root').active,'one:2');
  assert.equal(reload.materials[0].total,null);
- assert.equal(reload.materials[0].checks['one:1'],'2026-12-20');
- assert.equal(reload.materials[0].checks['one:2'],undefined);
+ assert.equal(reload.materials[0].checks[m.checkKey('root','one:1')],'2026-12-20');
+ assert.equal(reload.materials[0].checks[m.checkKey('root','one:2')],undefined);
+});
+
+test('resource completion scopes to subject within a round and shared bank counts once',()=>{
+ const m=require('../src/model.cjs'), p=m.fresh();
+ p.nodes=[{id:'a',title:'A'},{id:'b',title:'B'}];
+ p.banks=[{id:'bank',name:'Bank',topic:'a',total:20,done:5,checks:{baseline:'2026-12-19'}}];
+ p.materials=[{id:'book',name:'Book',topic:m.ALL_SUBJECTS,checks:{[m.checkKey('a','cycle:1')]:'2026-12-19',[m.checkKey('b','baseline')]:'2026-12-20'}}];
+ const norm=v=>m.normalize({plans:{default:v}}).plans.default;
+ const one=norm(p);
+ assert.equal(one.banks[0].checks[m.checkKey('a','baseline')],'2026-12-19');
+ one.banks[0].topic=m.ALL_SUBJECTS;
+ one.nodes.push({id:'c',title:'New'});
+ const two=norm(JSON.parse(JSON.stringify(one)));
+ assert.deepEqual(m.bankTotals(two),{total:20,done:5});
+ assert.equal(two.banks[0].checks[m.checkKey('b','baseline')],undefined);
+ assert.equal(two.materials[0].checks[m.checkKey('a','cycle:1')],'2026-12-19');
+ assert.equal(two.materials[0].checks[m.checkKey('b','cycle:1')],undefined);
+ assert.equal(two.materials[0].checks[m.checkKey('a','cycle:2')],undefined);
+ assert.ok(m.matchesSubject(two.materials[0],'c'));
+ assert.ok(m.matchesSubject(two.banks[0],'c'));
+ two.banks[0].topic='b';
+ assert.equal(norm(two).banks[0].checks[m.checkKey('a','baseline')],'2026-12-19');
 });

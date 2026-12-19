@@ -1,1 +1,1 @@
-{"name":"study-dashboard","version":"1.1.0","private":true,"scripts":{"test":"node --test tests/*.test.cjs && node --check main.js","build":"esbuild src/main.cjs --bundle --platform=node --format=cjs --external:obsidian --outfile=main.js"},"devDependencies":{"esbuild":"^0.21.5"}}
+{"name":"study-dashboard","version":"1.1.1","private":true,"scripts":{"test":"node --test tests/*.test.cjs && node --check main.js","build":"esbuild src/main.cjs --bundle --platform=node --format=cjs --external:obsidian --outfile=main.js"},"devDependencies":{"esbuild":"^0.21.5"}}

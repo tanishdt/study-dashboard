@@ -29,4 +29,4 @@ jobs:
         run: |
           tag="v$(node -p 'require("./manifest.json").version')"
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
-          gh release create "$tag" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "Study Dashboard ${tag#v}" --notes "A redesigned revision board shows each subject's active round, reading materials and question banks. Create or link a plan per Obsidian note and keep different plans open side by side. See the README for upgrade and usage details."
+          gh release create "$tag" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "Study Dashboard ${tag#v}" --notes "Reading material and question banks can now link to all subjects in an exam plan, including subjects added later. Completion remains separate by subject and revision round."

@@ -82,6 +82,52 @@ const {chromium}=require(process.env.PLAYWRIGHT_DIR??'playwright');
   assert.equal(await note.getByRole('heading',{name:'Study Dashboard',exact:true}).count(),0);
   const bank=note.getByRole('region',{name:'Question banks'});await bank.getByRole('button',{name:'+1',exact:true}).click();
   await bank.getByText(/6 \/ 30 done/).waitFor();
+  const shared=async(command,label,name)=>{
+   await note.getByRole('button',{name:command,exact:true}).click();
+   await dialog.getByLabel(label).fill(name);
+   await dialog.getByLabel('Linked subject').selectOption({label:'All subjects'});
+   if(name==='Shared question bank'){
+    await dialog.getByText('Optional',{exact:true}).click();
+    await dialog.getByLabel('Total questions').fill('20');
+    await dialog.getByLabel('Completed questions').fill('3');
+   }
+   await save();
+  };
+  await shared('+ Reading material','Reading material name','Shared reading');
+  await shared('+ Question bank','Question-bank name','Shared question bank');
+  const subjectCard=name=>work.locator('article').filter({has:page.getByRole('heading',{name,exact:true})});
+  const chooseStage=async(name,regex)=>{
+   const stage=subjectCard(name).getByLabel('Revision stage for '+name);
+   const option=(await stage.locator('option').evaluateAll(options=>options.map(x=>[x.value,x.textContent]))).find(x=>regex.test(x[1]));
+   await stage.selectOption(option[0]);
+  };
+  const subjectCheck=(subject,item)=>subjectCard(subject).getByRole('checkbox',{name:new RegExp('Mark '+item+' done')});
+  for(const name of ['Fixed Income','Portfolio Management'])await chooseStage(name,/Final review · Round 1/);
+  for(const item of ['Shared reading','Shared question bank']){
+   await subjectCheck('Fixed Income',item).check();
+   assert.equal(await subjectCheck('Portfolio Management',item).isChecked(),false);
+   await chooseStage('Fixed Income',/Final review · Round 2/);
+   assert.equal(await subjectCheck('Fixed Income',item).isChecked(),false);
+   await chooseStage('Fixed Income',/Final review · Round 1/);
+   assert.equal(await subjectCheck('Fixed Income',item).isChecked(),true);
+  }
+  for(const name of ['Equity','Derivatives']){
+   await note.getByRole('button',{name:'+ Subject',exact:true}).click();
+   await dialog.getByLabel('Subject',{exact:true}).fill(name);await save();
+  }
+  for(const [region,item] of [['Reading Material','Shared reading'],['Question banks','Shared question bank']]){
+   const record=note.getByRole('region',{name:region,exact:true}).locator('.spl-record').filter({hasText:item});
+   await record.getByRole('checkbox',{name:new RegExp(item+' done for Equity')}).check();
+   assert.equal(await subjectCheck('Equity',item).isChecked(),true);
+   assert.equal(await subjectCheck('Derivatives',item).isChecked(),false);
+   await record.getByRole('button',{name:'Edit',exact:true}).click();
+   await dialog.getByLabel('Linked subject').selectOption({label:'Equity'});await save();
+   await record.getByRole('button',{name:'Edit',exact:true}).click();
+   await dialog.getByLabel('Linked subject').selectOption({label:'All subjects'});await save();
+   assert.equal(await subjectCheck('Equity',item).isChecked(),true);
+   assert.equal(await subjectCheck('Derivatives',item).isChecked(),false);
+  }
+  await note.getByText('9 / 50 questions',{exact:true}).waitFor();
   await note.getByRole('button',{name:'Pin to note',exact:true}).click();
   const pinnedBlock=await dialog.getByLabel('Dashboard block').inputValue();assert.match(pinnedBlock,/plan: default/);
   await page.evaluate(block=>{document.querySelector('#modals').replaceChildren();window.pinBoard(block);},pinnedBlock);
@@ -115,6 +161,11 @@ const {chromium}=require(process.env.PLAYWRIGHT_DIR??'playwright');
   await page.evaluate(async block=>{await window.loadBoard();window.renderNote('ca','','CA.md');window.renderNote('cfa','','CFA.md');window.renderNote('linked',block,'New path after rename.md');},insertedLink);
   await ca.getByRole('heading',{name:'Direct Tax',exact:true}).waitFor();
   await cfa.getByRole('heading',{name:'Fixed Income',exact:true}).waitFor();
+  await ca.getByText('No question banks yet.',{exact:false}).waitFor();
+  for(const item of ['Shared reading','Shared question bank']){
+   const check=cfa.locator('article').filter({has:page.getByRole('heading',{name:'Equity',exact:true})}).getByRole('checkbox',{name:new RegExp(item+' done')});
+   assert.equal(await check.isChecked(),true);
+  }
   await linked.getByRole('heading',{name:'Direct Tax',exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1),false);
   assert.deepEqual(await page.evaluate(()=>window.errors),[]);

@@ -359,8 +359,9 @@ class Board extends MarkdownRenderChild {
    el(info,'strong',selected?.name??'Before first revision');
    if(selected){const done=selected.rows.filter(r=>r.done).length;el(info,'span',done+' / '+selected.rows.length+' topic rounds done','spl-muted');}
    else el(info,'span','No revision rounds scheduled','spl-muted');
-   const stage=selected?.key??'baseline', reading=p.materials.filter(x=>x.topic===subject.id), questions=p.banks.filter(x=>x.topic===subject.id);
-   const nextReading=reading.find(x=>!x.checks[stage]), nextBank=questions.find(x=>!x.checks[stage]);
+   const stage=selected?.key??'baseline', reading=p.materials.filter(x=>M.matchesSubject(x,subject.id)), questions=p.banks.filter(x=>M.matchesSubject(x,subject.id));
+   const check=M.checkKey(subject.id,stage);
+   const nextReading=reading.find(x=>!x.checks[check]), nextBank=questions.find(x=>!x.checks[check]);
    const next=nextReading??nextBank, step=el(info,'div',undefined,'spl-milestone');
    el(step,'span',nextReading?'Reading material':nextBank?'Question banks':reading.length||questions.length?'Done':'No resources linked','spl-kicker');
    if(next)el(step,'strong',next.name);
@@ -368,17 +369,17 @@ class Board extends MarkdownRenderChild {
    for(const [key,title] of [['materials','Reading material'],['banks','Question banks']]){
     const group=el(card,'div',undefined,'spl-subject-resources');el(group,'span',title,'spl-kicker');
     const resources=key==='materials'?reading:questions;
-    if(resources.length){const done=resources.filter(x=>x.checks[stage]).length;el(group,'small',done===resources.length?'Done':done+' / '+resources.length+' done','spl-muted');}
+    if(resources.length){const done=resources.filter(x=>x.checks[check]).length;el(group,'small',done===resources.length?'Done':done+' / '+resources.length+' done','spl-muted');}
     if(!resources.length){el(group,'small','Nothing linked yet','spl-muted');continue;}
-    for(const b of resources)this.checkResource(group,key,b,selected?.key??'baseline');
+    for(const b of resources)this.checkResource(group,key,b,subject,stage);
    }
   }
   if(!cards.childElementCount)el(cards,'p','Add a subject to get started. Then link reading material and question banks and set up a revision cycle.','spl-muted');
  }
- checkResource(parent,key,b,stage){
-  const checked=!!b.checks[stage];
-  const row=el(parent,'div',undefined,'spl-resource-check');const cb=toggle(row,b.name,checked);cb.setAttribute('aria-label','Mark '+b.name+' done for '+(stage==='baseline'?'before first revision':'this round'));
-  cb.addEventListener('change',()=>this.choose(this.change(p=>{const found=p[key].find(x=>x.id===b.id);if(found){if(cb.checked)found.checks[stage]=M.day();else delete found.checks[stage];}})));
+ checkResource(parent,key,b,subject,stage,label=b.name){
+  const check=M.checkKey(subject.id,stage), checked=!!b.checks[check];
+  const row=el(parent,'div',undefined,'spl-resource-check');const cb=toggle(row,label,checked);cb.setAttribute('aria-label','Mark '+b.name+' done for '+subject.title+' · '+(stage==='baseline'?'before first revision':'this round'));
+  cb.addEventListener('change',()=>this.choose(this.change(p=>{const found=p[key].find(x=>x.id===b.id);if(found&&M.matchesSubject(found,subject.id)){if(cb.checked)found.checks[check]=M.day();else delete found.checks[check];}})));
   el(row,'span',checked?'Done':'Not done',checked?'spl-indicator is-done':'spl-indicator');
  }
  materials(card,head){this.resources(card,head,'materials');}
@@ -387,10 +388,18 @@ class Board extends MarkdownRenderChild {
   const isBank=key==='banks';
   if(!this.plan[key].length)el(card,'p',isBank?'No question banks yet. Use the quick add above.':'No reading material yet. Use the quick add above.','spl-muted');
   for(const b of this.plan[key]){
-   const row=el(card,'div',undefined,'spl-record'), detail=el(row,'div',undefined,'spl-record-details'), subject=this.plan.nodes.find(n=>n.id===b.topic&&!n.parent);
-   const data=subject?M.stages(this.plan,subject.id):null, pick=data?.list.find(v=>v.key===this.stage.get(this.key+':'+subject.id))??data?.list.find(v=>v.key===data.active);
-   el(detail,'span',subject?.title??'Unlinked','spl-kicker');
-   this.checkResource(detail,key,b,pick?.key??'baseline');
+   const row=el(card,'div',undefined,'spl-record'), detail=el(row,'div',undefined,'spl-record-details');
+   const all=b.topic===M.ALL_SUBJECTS, subjects=M.children(this.plan,'').filter(s=>M.matchesSubject(b,s.id));
+   if(all){
+    el(detail,'span','All subjects','spl-kicker');el(detail,'strong',b.name);
+    const list=el(detail,'details',undefined,'spl-shared-checks');el(list,'summary','Completion by subject');list.open=true;
+    for(const subject of subjects)this.lowerCheck(list,key,b,subject,subject.title);
+    if(!subjects.length)el(list,'small','Completion appears as subjects are added.','spl-muted');
+   }else if(subjects.length){
+    el(detail,'span',subjects[0].title,'spl-kicker');this.lowerCheck(detail,key,b,subjects[0]);
+   }else{
+    el(detail,'span','Unlinked','spl-kicker');el(detail,'strong',b.name);
+   }
    if(b.total!=null){
     el(detail,'span',isBank?b.done+' / '+b.total+' done':b.total+' units','spl-muted');
     if(isBank){const bar=el(detail,'progress');bar.max=b.total;bar.value=b.done;bar.setAttribute('aria-label',b.name+' question progress');
@@ -400,13 +409,18 @@ class Board extends MarkdownRenderChild {
    btn(row,'Edit',()=>this.resourceEditor(key,b));
   }
  }
+ lowerCheck(parent,key,b,subject,label){
+  const data=M.stages(this.plan,subject.id);
+  const pick=data.list.find(v=>v.key===this.stage.get(this.key+':'+subject.id))??data.list.find(v=>v.key===data.active);
+  this.checkResource(parent,key,b,subject,pick?.key??'baseline',label);
+ }
  resourceEditor(key,old){
   const bank=key==='banks', label=bank?'question bank':'reading material';
   this.edit((old?'Edit ':'Add ')+label,f=>{
    const n=field(f,bank?'Question-bank name':'Reading material name',old?.name??'');n.required=true;n.maxLength=100;
    const subjects=M.children(this.plan,'');
-   const topic=select(f,'Linked subject',[['','Select a subject'],...subjects.map(s=>[s.id,s.title])],old?.topic??'');topic.required=true;
-   if(!subjects.length)el(f,'p','Add a subject in the dashboard before linking a resource.','spl-muted');
+   const topic=select(f,'Linked subject',[['','Select a subject'],[M.ALL_SUBJECTS,'All subjects'],...subjects.map(s=>[s.id,s.title])],old?.topic??'');topic.required=true;
+   el(f,'p','All subjects includes subjects you add later. Completion is separate for each subject and round.','spl-muted');
    const opt=el(f,'details',undefined,'spl-optional');el(opt,'summary','Optional');opt.open=old?.total!=null;
    const total=field(opt,bank?'Total questions':'Total units',String(old?.total??''),'number');total.min=1;total.max=100000;
    const done=bank?field(opt,'Completed questions',String(old?.done??0),'number'):null;
@@ -415,10 +429,10 @@ class Board extends MarkdownRenderChild {
    const del=old?toggle(f,'Remove this '+label,false):null;
    if(del)del.addEventListener('change',()=>{topic.required=!del.checked;});
    return ()=>{
-    if(!M.str(n.value)||(!del?.checked&&!subjects.some(s=>s.id===topic.value)))return false;
+    if(!M.str(n.value)||(!del?.checked&&topic.value!==M.ALL_SUBJECTS&&!subjects.some(s=>s.id===topic.value)))return false;
     return this.change(p=>{
      if(del?.checked){p[key]=p[key].filter(b=>b.id!==old.id);return;}
-     const value={id:old?.id??M.id(),name:n.value,total:total.value?Number(total.value):null,done:Number(done?.value??0),topic:topic.value,notes:notes.value,checks:old?.topic===topic.value?old.checks:{}};
+     const value={id:old?.id??M.id(),name:n.value,total:total.value?Number(total.value):null,done:Number(done?.value??0),topic:topic.value,notes:notes.value,checks:p[key].find(x=>x.id===old?.id)?.checks??{}};
      if(old)p[key]=p[key].map(x=>x.id===old.id?value:x);else p[key].push(value);
     });
    };

@@ -80,9 +80,10 @@ To add an existing subject to a cycle already underway, open **Edit cycle → At
 
 **What to revise next** is the top workspace. Each subject shows the first pending stage from its active cycles, its round progress, and the next unfinished reading or question bank. The stage selector can show another round without changing the schedule. If there is no scheduled revision yet, the checklist is scoped to **Before first revision**.
 
-- Add reading material or a question bank from the quick actions at the top. Give it a name and link it to a **subject**, not to a chapter or topic. Reading material can be a textbook, notes, a PDF, or a lecture series.
-- Check **Optional** to include counts and notes. A count is not required. When a question count is set, **+1** updates the cumulative count separately from the round’s Done checkbox.
-- The resource checkbox appears in both the top workspace and the lower list. Check it in either place and both reflect the new state immediately. The checkbox is scoped to that named cycle and round, so future rounds start unchecked and completed rounds keep their history.
+- Add reading material or a question bank from the quick actions at the top. Give it a name and choose a **subject** or **All subjects** under **Linked subject**. This is scoped to the current dashboard, not to other plans. All subjects also includes subjects added later. Reading material can be a textbook, notes, a PDF, or a lecture series.
+- Check **Optional** to include counts and notes. A count is not required. When a question count is set, **+1** updates the cumulative count separately from the round’s Done checkbox. A shared question bank has one plan-wide question counter and contributes once to the plan total, no matter how many subjects show it.
+- The resource checkbox appears in both the top workspace and the lower list. Check it in either place and both reflect the new state immediately. The checkbox is scoped to that subject, named cycle, and round, so future rounds start unchecked and completed rounds keep their history.
+- In a shared resource’s lower collection entry, use **Completion by subject** to see or update each subject’s checkbox. Switching a resource between one subject and **All subjects** preserves earlier checkmarks with their original subject and round.
 - Completing a book or a bank does not mark the syllabus topics reviewed or change their due dates. Use **Done** in the revision queue to complete a topic’s scheduled revision. Review past rounds with the subject’s stage selector.
 - The lower sections appear in this order: **Syllabus → Reading Material → Question banks**. Existing topic-linked banks migrate to their parent subject; original question totals and counts are preserved. Existing topic and cycle completion dates are unchanged.
 
@@ -108,6 +109,6 @@ npm run build
 npm test
 ```
 
-The tree includes reproducible sources under `src/`, model tests, a built plugin, and an optional Chromium UI integration test (`tests/browser.cjs`; set `PLAYWRIGHT_DIR` and `CHROMIUM_PATH` for an external Playwright install). To publish, push this tree to the dedicated repository, then push tag `v1.1.0`. The GitHub workflow validates the manifest, builds the plugin, runs tests, and attaches `main.js`, `manifest.json`, and `styles.css` to the release.
+The tree includes reproducible sources under `src/`, model tests, a built plugin, and an optional Chromium UI integration test (`tests/browser.cjs`; set `PLAYWRIGHT_DIR` and `CHROMIUM_PATH` for an external Playwright install). To publish, push this tree to the dedicated repository, then push tag `v1.1.1`. The GitHub workflow validates the manifest, builds the plugin, runs tests, and attaches `main.js`, `manifest.json`, and `styles.css` to the release.
 
 Created by **[Tanish Vijay](https://tanish.digital)**. MIT licensed. When reusing or redistributing the source, retain its attribution and the MIT copyright and license notice.

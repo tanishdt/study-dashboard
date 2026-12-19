@@ -1,3 +1,4 @@
+const ALL_SUBJECTS='@all';
 const statuses = ['Not started','In progress','Done'];
 const sections = ['revisions','overview','syllabus','materials','banks'];
 const colors = ['#2674d4','#087e5e','#a35403','#8c45b5','#bd3d62'];
@@ -10,7 +11,7 @@ const prefs = () => ({label:'Subject',levels:['Chapter','Topic','Subtopic','Lear
 const fresh = (name='My study plan') => ({name,nodes:[],banks:[],materials:[],cycles:[],prefs:prefs()});
 const id = () => Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)), n=>n.toString(16).padStart(8,'0')).join('');
 function normalize(raw){
-  const output={version:2,active:'',plans:{},notePlans:{}};
+  const output={version:3,active:'',plans:{},notePlans:{}};
   if(raw && typeof raw==='object' && raw.plans && typeof raw.plans==='object') {
     for(const [key,p] of Object.entries(raw.plans)){
       if(!/^[\w-]{1,80}$/.test(key)||!Object.hasOwn(raw.plans,key)||['__proto__','constructor','prototype'].includes(key)||!p||typeof p!=='object') continue;
@@ -45,10 +46,10 @@ function normalize(raw){
       const ids=new Set();
       out.banks=(Array.isArray(p.banks)?p.banks:[]).filter(b=>b&&str(b.id)&&str(b.name)&&!ids.has(b.id)&&ids.add(b.id)).map(b=>{
         const total=b.total==null?null:clamp(b.total,1,100000,1);
-        return {id:b.id,topic:subjectId(b.topic,nodes),name:str(b.name),total,done:clamp(b.done,0,total),notes:str(b.notes,500),checks:cleanChecks(b.checks)};
+        return {id:b.id,topic:subjectId(b.topic,nodes),name:str(b.name),total,done:clamp(b.done,0,total),notes:str(b.notes,500),checks:cleanChecks(b.checks,b.topic===ALL_SUBJECTS?'':subjectId(b.topic,nodes))};
       });
       const materialIds=new Set();
-      out.materials=(Array.isArray(p.materials)?p.materials:[]).filter(m=>m&&str(m.id)&&str(m.name)&&!materialIds.has(m.id)&&materialIds.add(m.id)).map(m=>({id:m.id,name:str(m.name),topic:subjectId(m.topic,nodes),total:m.total==null?null:clamp(m.total,1,100000,1),notes:str(m.notes,500),checks:cleanChecks(m.checks)}));
+      out.materials=(Array.isArray(p.materials)?p.materials:[]).filter(m=>m&&str(m.id)&&str(m.name)&&!materialIds.has(m.id)&&materialIds.add(m.id)).map(m=>({id:m.id,name:str(m.name),topic:subjectId(m.topic,nodes),total:m.total==null?null:clamp(m.total,1,100000,1),notes:str(m.notes,500),checks:cleanChecks(m.checks,m.topic===ALL_SUBJECTS?'':subjectId(m.topic,nodes))}));
       output.plans[key]=out;
     }
   }
@@ -58,10 +59,22 @@ function normalize(raw){
   return output;
 }
 function subjectId(id,nodes){
+  if(id===ALL_SUBJECTS)return ALL_SUBJECTS;
   let n=nodes.get(id);while(n?.parent)n=nodes.get(n.parent);return n?.id??'';
 }
-function cleanChecks(value){
-  return Object.fromEntries(Object.entries(value&&typeof value==='object'?value:{}).filter(([key,date])=>/^(?:baseline|(?:one|[\w-]{1,100}):[0-9]+)$/.test(key)&&isDate(date)));
+const validStage=/^(?:baseline|(?:one|[\w-]{1,100}):[0-9]+)$/;
+function checkKey(subject,stage){return encodeURIComponent(subject)+'|'+stage;}
+function matchesSubject(resource,subject){return !!subject&&(resource.topic===subject||resource.topic===ALL_SUBJECTS);}
+function cleanChecks(value,legacySubject){
+ const result=[];
+ for(const [key,date] of Object.entries(value&&typeof value==='object'?value:{})){
+  if(!isDate(date))continue;
+  const separator=key.indexOf('|'), stage=separator<0?key:key.slice(separator+1);
+  if(!validStage.test(stage))continue;
+  if(separator<0)result.push([legacySubject?checkKey(legacySubject,stage):key,date]);
+  else if(separator>0&&/^[A-Za-z0-9%_.~!*'()-]+$/.test(key.slice(0,separator)))result.push([key,date]);
+ }
+ return Object.fromEntries(result);
 }
 function stages(plan,subject){
   const ids=subtree(plan,subject), groups=new Map(), cycles=new Map(plan.cycles.map(c=>[c.id,c]));
@@ -124,4 +137,4 @@ function cycleStats(rows,today=day()){
     completeTopics:new Set(rows.filter(r=>r.done&&!pending.some(p=>p.node.id===r.node.id)).map(r=>r.node.id)).size};
 }
 function bankTotals(plan){return plan.banks.reduce((r,b)=>({done:r.done+b.done,total:r.total+b.total}),{done:0,total:0});}
-module.exports={attachSubject,stages,subjectId,statuses,sections,colors,day,afterDays,str,isDate,clamp,prefs,fresh,id,normalize,children,subtree,tally,dueRounds,addRounds,cleanOffsets,leavesIn,createCycle,cycleStats,bankTotals};
+module.exports={ALL_SUBJECTS,checkKey,matchesSubject,attachSubject,stages,subjectId,statuses,sections,colors,day,afterDays,str,isDate,clamp,prefs,fresh,id,normalize,children,subtree,tally,dueRounds,addRounds,cleanOffsets,leavesIn,createCycle,cycleStats,bankTotals};
