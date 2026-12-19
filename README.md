@@ -1,2 +1,114 @@
-# study-dashboard
-Obsidian revision cycles, syllabus, and question-bank tracker
+# Study Dashboard for Obsidian
+
+**A local revision tracker with a syllabus and a question-bank tracker inside it.** Build a syllabus to match the way you study, schedule several named revision cycles at once, and see the topics and rounds that are overdue or finished.
+
+**Project and repository:** `study-dashboard`. The plugin display name is **Study Dashboard**. The internal ID and the install folder below remain unchanged so the first manual install, saved data, and existing dashboard blocks keep working.
+
+**This is a new plugin, not a migration.** The timer and hours tracker formerly named Study Dashboard is now **[Study Log](https://github.com/tanishdt/study-log)**. You can use both plugins in the same vault. Study Dashboard uses the unique plugin ID `study-planner-dashboard`; Study Log retains its existing ID and files. This new dashboard does not move, edit, or read Study Log sessions.
+
+## Install
+
+Requires Obsidian 1.4.0 or newer. The plugin is designed for desktop and mobile and does not require an account, a paid service, Dataview, or a network connection to use.
+
+### Manual install
+
+1. Extract the install ZIP. The resulting folder is called `study-planner-dashboard`.
+2. Place that folder at `.obsidian/plugins/study-planner-dashboard/` inside your vault. If your vault uses a custom Obsidian configuration folder, use its `plugins` directory instead.
+3. Check that the folder contains `main.js`, `manifest.json`, and `styles.css` directly, not inside a second nested folder.
+4. Reload Obsidian. Open **Settings → Community plugins** and enable **Study Dashboard**. Obsidian’s Restricted mode must be off.
+
+### Install from GitHub with BRAT
+
+After the source repository has a GitHub release, install and enable **Obsidian42 – BRAT**. Run **BRAT: Plugins: Add a beta plugin for testing** and provide `tanishdt/study-dashboard`. Do not use `tanishdt/study-log`, which is the separate timer plugin. Use BRAT to update from subsequent published releases. This repository ships an Actions workflow for building and releasing the three assets when a release tag is pushed.
+
+## Open the dashboard
+
+- **Study Dashboard: Open Study Dashboard** opens `Study Dashboard.md`, creating it in the vault root if needed.
+- **Study Dashboard: Insert syllabus dashboard** inserts the dashboard into the active Markdown editor. Use Reading view or Live Preview; Source mode shows the block text.
+- To add the block yourself:
+
+  <pre><code>```study-planner-dashboard
+  ```</code></pre>
+
+Use **New plan** for each course, exam, personal project, or semester. The dashboard always opens on the last active plan. Use **Rename** without affecting any subjects, cycles, or question banks. Separate plans do not share records.
+
+## 1. Build the syllabus
+
+In **Syllabus**, click **Add Subject** and give it a name. Every item has its own status: **Not started**, **In progress**, or **Done**. Under any item, click **Add …** to nest another item. You can start with a single level and add detail later. Parent items collapse individually. Find an item by name or filter by status; ancestor paths remain visible so you can see where it belongs.
+
+Click **Customize** to change **Top-level label** and the list of **Nested labels**:
+
+| Use case | Top-level label | Nested labels |
+|---|---|---|
+| CA | Subject | Chapter, Topic, Subtopic |
+| CFA | Subject | Reading, LOS, Concept |
+| Language study | Course | Unit, Skill, Exercise |
+| Independent research | Project | Theme, Question, Source |
+
+The last label repeats at deeper levels if needed. Renaming labels changes presentation only, not your items or tracking data. In an item's **Edit** form, change its name, status or parent. Deleting an item asks for confirmation, then removes its nested items and revision rounds. Question banks attached to removed items stay in the plan and become unlinked.
+
+Syllabus completion is calculated from **leaf items only**, so a chapter and each of its topics do not all count towards the same total. A single item with no children counts as one leaf; after you add children, the children determine its progress.
+
+## 2. Run multiple revision cycles
+
+**Revision cycles** is the first panel by default. Its summary shows past-due rounds, rounds due today, next pending date, and completed rounds across active cycles and one-offs.
+
+1. Choose **New revision cycle**.
+2. Name it (for example, **First review**, **Before mocks**, or **March weak topics**).
+3. Choose the start date.
+4. Specify offsets as days from that date, not from the previous round. `0, 7, 30` puts Round 1 on the start date, Round 2 seven days later, and Round 3 thirty days later.
+5. Select all topics, one subject or subtree, or a single leaf item. The form previews **topics × rounds**. Scheduling a branch uses its current leaf topics. Later syllabus additions do not retroactively change a cycle.
+6. Save. Each selected topic gets its own round at every offset.
+
+A topic can be part of several cycles at the same time. Finishing a round in **First review** does not finish it in **Before mocks**. On each cycle card, see completed rounds, fully revised topics, overdue rounds, planned offsets, and the earliest pending date. **View rounds** selects that cycle; **Repeat** starts a new cycle with its offsets and syllabus scope as a starting point, without changing the old cycle.
+
+### Daily workflow
+
+- **Pending** shows all unfinished rounds, in date order.
+- **Due now** shows unfinished rounds due today or earlier; **Overdue** shows only earlier ones.
+- **Upcoming** shows dates after today.
+- **Completion history** shows completed rounds with completion and original due dates, newest completion first.
+- **Cycle** filters to one named cycle, archived cycles included, active cycles plus one-offs, or the entire plan.
+- Click **Done** on a round to record today as its completion date. **Undo** reopens it. Use the round’s **Edit** button to change its next due date or remove an individual round.
+- **Edit cycle** renames or archives a cycle. Archived rounds remain available in its history and are excluded from active aggregates. Unarchive to return them to the active queue.
+- For an item that does not need a named group cycle, use **Schedule one-off revisions** in the syllabus. This uses the offsets from **Customize**. After the initial one-off series exists, use **Add one-off revision** to assign an individual additional date.
+
+### Example
+
+If you start **Fixed Income first pass** on 1 January with offsets `0, 7, 30`, Round 1 is due 1 January, Round 2 on 8 January, and Round 3 on 31 January. You can start another **Mock review** cycle on 6 January for only **Duration**. Marking Duration done in Mock review does not change any round in Fixed Income first pass.
+
+## 3. Track question banks
+
+Choose **Add question bank**. Enter a clear label, the number of questions, how many are complete, a linked syllabus item if useful, and optional notes. For example: **Schweser — Fixed Income, end-of-reading**, 84 total and 19 completed, linked to **Fixed Income**.
+
+- **+1** increments a completed count without opening the form, and stops once the bank is complete.
+- Use **Edit** to enter bulk progress, correct the total, change the link, enrich the notes, or remove a bank.
+- **In progress** shows unfinished banks and **Completed** shows only fully finished banks.
+- A bank completing does not set a syllabus item or revision round to Done.
+- Overall practice progress is completed questions divided by total questions across banks. The app tracks totals, not individual question IDs; keep separate banks or notes if you need individual misses or flags.
+
+## 4. Customize layout and graphs
+
+Open **Customize** to edit labels, default one-off revision offsets, and the desktop grid. Use arrows to reorder panels and checkboxes to show or hide them. Narrow panes automatically use one column. Progress chart height is adjustable from 120 to 420 px, with five accent options and a choice between percentages and completed/total counts. Each plan remembers its own preferences. Revision cards and question banks also show progress bars with exact counts.
+
+Revision cycles and Syllabus are full-width reading sections. Progress and Question banks can share a row in the two-column layout when adjacent. A hidden panel’s data remains in the plan. Use **Customize** to show it again.
+
+## Storage, privacy and backing up
+
+Study Dashboard saves plans, syllabus status, revision dates and completion, question banks, and preferences in `.obsidian/plugins/study-planner-dashboard/data.json` (or the corresponding custom configuration folder). The Markdown block displays the information, but the information is not written into that note. Include this file when making vault backups or copying to another device. Obsidian’s own sync settings determine whether plugin data reaches other devices; avoid simultaneous writes from multiple devices if your sync system does not merge JSON.
+
+Session timing is in **Study Log**, not in this plugin. There are no AI calls, remote databases, accounts, analytics or online dependencies in the plugin runtime. No scheduling alarms are sent; the revision queue shows them when you open it.
+
+## Development and release
+
+Use Node.js 22 or later for building:
+
+```sh
+npm ci
+npm run build
+npm test
+```
+
+The tree includes reproducible sources under `src/`, model tests, a built plugin, and an optional Chromium UI integration test (`tests/browser.cjs`; set `PLAYWRIGHT_DIR` and `CHROMIUM_PATH` for an external Playwright install). To publish, push this tree to the dedicated repository, then push tag `v1.0.0`. The GitHub workflow validates the manifest, builds the plugin, runs tests, and attaches `main.js`, `manifest.json`, and `styles.css` to the release.
+
+Created by **[Tanish Vijay](https://tanish.digital)**. MIT licensed. When reusing or redistributing the source, retain its attribution and the MIT copyright and license notice.

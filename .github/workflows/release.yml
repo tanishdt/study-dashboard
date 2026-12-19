@@ -1,0 +1,32 @@
+name: Build and publish Study Dashboard
+on:
+  push:
+    tags: ['v*']
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository_id == '1503234380'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Test and build
+        run: |
+          npm ci
+          npm run build
+          npm test
+          node -e 'const m=require("./manifest.json"); if(m.id!=="study-planner-dashboard" || (process.env.GITHUB_REF_TYPE==="tag" && process.env.GITHUB_REF_NAME!=="v"+m.version)) process.exit(1);'
+      - name: Publish Obsidian assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p 'require("./manifest.json").version')"
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$tag" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "Study Dashboard ${tag#v}" --notes "First Study Dashboard release: named revision cycles, adaptable syllabus, and linked question-bank tracking. Study Log is a separate plugin."

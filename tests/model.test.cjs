@@ -1,0 +1,18 @@
+const test=require('node:test'),assert=require('node:assert/strict'),m=require('../src/model.cjs');
+const n=(id,parent='',status='Not started')=>({id,parent,title:id,status,rounds:[]});
+const syllabus=()=>({...m.fresh('General studies'),nodes:[n('Subject'),n('Topic A','Subject','Done'),n('Topic B','Subject'),n('Other','Subject'),n('Subtopic','Other','In progress')]});
+test('first settings are revision-first, new project data isolated',()=>{assert.equal(m.prefs().order[0],'revisions');const a=m.normalize(null),b=m.normalize(null);a.plans.default.nodes.push(n('A'));assert.equal(b.plans.default.nodes.length,0);});
+test('plan preferences and completion survive serialization',()=>{const a=m.normalize(null);a.plans.default=syllabus();a.plans.default.prefs.hidden=['overview'];a.plans.default.prefs.levels=['Reading','LOS'];const b=m.normalize(JSON.parse(JSON.stringify(a)));assert.deepEqual(b.plans.default.prefs.levels,['Reading','LOS']);assert.deepEqual(b.plans.default.prefs.hidden,['overview']);assert.equal(b.plans.default.nodes.find(x=>x.id==='Topic A').status,'Done');});
+test('leaf progress avoids double-counting subject and branch containers',()=>{const p=syllabus();assert.deepEqual(m.tally(p),{total:3,results:[1,1,1],percent:33});assert.deepEqual([...m.subtree(p,'Other')],['Other','Subtopic']);});
+test('concurrent named cycles and one-offs are independent',()=>{const p=syllabus();
+const c=m.createCycle(p,{name:'First pass',start:'2026-12-29',offsets:[0,7,30],scope:'Subject'});
+const d=m.createCycle(p,{name:'Sprint',start:'2026-12-30',offsets:[1],scope:'Topic A'});
+assert.equal(m.dueRounds(p).filter(r=>r.cycle===c.id).length,9);assert.equal(m.dueRounds(p).filter(r=>r.cycle===d.id).length,1);
+const a=p.nodes.find(r=>r.id==='Topic A');const single=m.addRounds(a,[1],new Date(2026,11,29));assert(single);assert(!m.addRounds(a,[1]));
+assert.deepEqual(m.dueRounds(p).filter(r=>r.cycle===c.id&&r.node.id==='Topic A').map(r=>r.due),['2026-12-29','2027-01-05','2027-01-28']);
+a.rounds.find(r=>r.cycle===c.id).done='2026-12-29';
+const s=m.cycleStats(m.dueRounds(p).filter(r=>r.cycle===c.id),'2026-12-31');
+assert.deepEqual(s,{all:9,complete:1,overdue:2,dueToday:0,next:'2026-12-29',topics:3,completeTopics:0});
+const reloaded=m.normalize({active:'cfa',plans:{cfa:p}}).plans.cfa;assert.equal(reloaded.cycles.length,2);assert.equal(m.dueRounds(reloaded).filter(r=>r.done).length,1);});
+test('cycle stats track topic completion independently of rounds',()=>{const p=syllabus();const scope=m.createCycle(p,{name:'Revision',start:'2027-01-01',offsets:[0],scope:'Topic A'});p.nodes.find(x=>x.id==='Topic A').rounds[0].done='2027-01-01';assert.equal(m.cycleStats(m.dueRounds(p).filter(r=>r.cycle===scope.id)).completeTopics,1);});
+test('handles invalid data without introducing loops, bounds bank counts',()=>{const p=syllabus();p.nodes[0].parent='Subtopic';p.banks=[{id:'1',topic:'invalid',name:'Question set',total:20,done:99}];const q=m.normalize({active:'p',plans:{p}}).plans.p;assert(!q.nodes[0].parent);assert.equal(q.banks[0].topic,'');assert.deepEqual(m.bankTotals(q),{done:20,total:20});assert(!m.isDate('2026-02-29'));});
