@@ -1,6 +1,7 @@
-const {Plugin,MarkdownRenderChild,Modal,Notice}=require('obsidian');
+const {Plugin,MarkdownRenderChild,Modal,Notice,MarkdownView}=require('obsidian');
 const M=require('./model.cjs');
-const titles={overview:'Progress',syllabus:'Syllabus',revisions:'Revision cycles',materials:'Reading Material',banks:'Question banks'};
+const N=require('./notes.cjs');
+const titles={workbench:'Current revisions by subject',overview:'Progress',syllabus:'Syllabus',revisions:'Revision cycles',materials:'Reading Material',banks:'Question banks'};
 function el(p,t,text,cls){const e=p.ownerDocument.createElement(t);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;p.append(e);return e;}
 function btn(p,text,run,cls){const b=el(p,'button',text,cls);b.type='button';b.addEventListener('click',run);return b;}
 function field(p,label,value='',type='text'){const w=el(p,'label',undefined,'spl-field');el(w,'span',label);const x=el(w,type==='textarea'?'textarea':'input');if(type!=='textarea')x.type=type;x.value=value;return x;}
@@ -15,12 +16,12 @@ module.exports=class StudyPlanner extends Plugin {
  async onload(){
   this.data=M.normalize(await this.loadData());this.views=new Set();this.writes=Promise.resolve();
   this.registerMarkdownCodeBlockProcessor('study-planner-dashboard',(source,root,ctx)=>{
-   const fixed=/^\s*plan:\s*([\w-]{1,80})\s*$/m.exec(source)?.[1];ctx.addChild(new Board(root,this,fixed,ctx.sourcePath));
+   const fixed=N.planId(source);ctx.addChild(new Board(root,this,fixed,ctx.sourcePath));
   });
   this.addCommand({id:'insert-dashboard',name:'Insert Study Dashboard',editorCallback:ed=>{
    const snapshot={from:ed.getCursor?.('from'),to:ed.getCursor?.('to'),selection:ed.getSelection?.()};
    this.setupPlan(async key=>{
-    const block='\n```study-planner-dashboard\nplan: '+key+'\n```\n';
+    const block='\n'+N.block(key,this.data.plans[key].name)+'\n';
     if(snapshot.from&&snapshot.to&&ed.replaceRange){
      if(ed.getRange(snapshot.from,snapshot.to)!==snapshot.selection){new Notice('The selected text changed. Run Insert Study Dashboard again.');return false;}
      ed.replaceRange(block,snapshot.from,snapshot.to);
@@ -37,28 +38,158 @@ module.exports=class StudyPlanner extends Plugin {
     }
    }).catch(()=>new Notice('Could not move this note’s dashboard link.'));
   }));
-  this.addCommand({id:'open-dashboard-note',name:'Open Study Dashboard',callback:async()=>{
-   try{
-    let file=this.app.vault.getAbstractFileByPath('Study Dashboard.md');
-    if(!file)file=await this.app.vault.create('Study Dashboard.md','```study-planner-dashboard\n```\n');
-    await this.app.workspace.getLeaf(false).openFile(file);
-   }catch{new Notice('Could not open the dashboard note. Use Insert Study Dashboard in a Markdown note.');}
-  }});
+  const command=(id,name,run)=>this.addCommand({id,name,callback:()=>Promise.resolve().then(run).catch(()=>new Notice('Study Dashboard could not open this note.'))});
+  command('open-dashboard-note','Open Study Dashboard',()=>this.openHere());
+  command('new-dashboard-note','New Study Dashboard',()=>this.addPlanHere({newOnly:true}));
+  command('manage-dashboard-notes','Manage Study Dashboards',()=>this.managePlans());
  }
- setupPlan(attach){
+ currentNote(){
+  const view=this.app.workspace.getActiveViewOfType?.(MarkdownView);
+  const file=view?.file??this.app.workspace.getActiveFile?.();
+  return file?.extension==='md'?{file,editor:view?.getMode?.()==='preview'?null:view?.editor}:null;
+ }
+ async readNote(target){
+  return target.editor?.getValue?.()??await this.app.vault.cachedRead(target.file);
+ }
+ async applyPlan(target,key,name,relink=false){
+  const flags={relink,bound:this.data.notePlans[target.file.path]};
+  const apply=text=>N.nextEdit(text,key,name,flags);
+  if(target.editor?.getValue&&target.editor?.replaceRange&&this.currentNote()?.editor===target.editor&&this.currentNote()?.file===target.file){
+   const text=target.editor.getValue(), edit=apply(text);if(!edit)return false;
+   const from=target.editor.offsetToPos(edit.from), to=target.editor.offsetToPos(edit.to);
+   target.editor.replaceRange(edit.value,from,to);
+   return true;
+  }
+  if(target.editor){new Notice('Return to the original note before saving.');return false;}
+  let changed=false;
+  await this.app.vault.process(target.file,text=>{const edit=apply(text);if(!edit)return text;changed=true;return text.slice(0,edit.from)+edit.value+text.slice(edit.to);});
+  return changed;
+ }
+ async uniqueNote(name,key,{exportText}={}){
+  const stem=N.nameStem(name)+(exportText?' Study Dashboard snapshot':' Study Dashboard');
+  for(let i=1;i<=100;i++){
+   const path=stem+(i===1?'':' '+i)+'.md';
+   if(this.app.vault.getAbstractFileByPath(path))continue;
+   try{return await this.app.vault.create(path,exportText??N.block(key,name)+'\n');}
+   catch(err){if(!this.app.vault.getAbstractFileByPath(path))throw err;}
+  }
+  throw Error('No unique note name available');
+ }
+ async addPlanHere({newOnly=false,target=this.currentNote()}={}){
+  let allowHere=!!target;
+  if(target){
+   const flags={bound:this.data.notePlans[target.file.path]};
+   allowHere=!!N.nextEdit(await this.readNote(target),'probe','Probe',flags);
+  }
+  this.setupPlan(async (key,name)=>{
+   if(target&&allowHere){
+    if(!await this.applyPlan(target,key,name)){new Notice('This note changed or already has a dashboard. Nothing was overwritten.');return false;}
+   }else{
+    const file=await this.uniqueNote(name,key);await this.app.workspace.getLeaf(false).openFile(file);
+   }
+   return true;
+  },{newOnly,where:target?(allowHere?'Add the dashboard to '+target.file.path+' without changing its title or notes.':'This note already has a dashboard or unfinished code block. Save to create a separate note instead; this one will not change.'):'Save to create a new exam note. If the name exists, the new note gets a numbered suffix.'});
+ }
+ async openHere(){
+  const target=this.currentNote();
+  if(!target){this.managePlans();return;}
+  if(N.fences(await this.readNote(target)).all.length){
+   const active=this.app.workspace.activeLeaf?.view?.containerEl;
+   const board=[...this.views].find(v=>v.path===target.file.path&&v.root.isConnected&&(!active||active.contains(v.root)));
+   if(board){board.root.scrollIntoView({block:'nearest'});board.root.tabIndex=-1;board.root.focus({preventScroll:true});}
+   else new Notice('This note already has a dashboard. Switch to Live Preview or Reading view to use it.');
+   return;
+  }
+  await this.addPlanHere({target});
+ }
+ managePlans(){
+  const target=this.currentNote(), modal=new Modal(this.app);
+  modal.onClose=()=>modal.contentEl.replaceChildren();
+  modal.onOpen=()=>{
+   const f=modal.contentEl;f.classList.add('spl-editor');el(f,'h2','Manage Study Dashboards');
+   const options=Object.entries(this.data.plans).map(([key,p])=>[key,p.name]);
+   const plan=select(f,'Study dashboard',options,options[0]?.[0]);
+   const actions=el(f,'div',undefined,'spl-actions');
+   const run=fn=>async()=>{try{await fn(plan.value);}catch{new Notice('Study Dashboard could not finish that action. Your notes were not overwritten.');}};
+   btn(actions,'Open dashboard note',run(async key=>{
+    const files=this.app.vault.getMarkdownFiles?.()??[];
+    const ordered=target?[target.file,...files.filter(file=>file!==target.file)]:files;
+    for(const file of ordered){
+     const text=await this.readNote(file===target?.file?target:{file});
+     if(N.fences(text).all.some(f=>f.key===key||(!f.key&&this.data.notePlans[file.path]===key))){
+      modal.close();
+      if(file!==target?.file)await this.app.workspace.getLeaf(false).openFile(file);
+      else await this.openHere();
+      return;
+     }
+    }
+    el(f,'p','No note is linked to this plan. Use Link or relink current note, or Create a linked note.','spl-muted');
+   }));
+   btn(actions,'Create a linked note',run(async key=>{
+    const file=await this.uniqueNote(this.data.plans[key].name,key);await this.app.workspace.getLeaf(false).openFile(file);modal.close();
+   }));
+   const relink=btn(actions,'Link or relink current note',run(async key=>{
+    if(!target)return;
+    const name=this.data.plans[key].name;modal.close();
+    new Editor(this.app,'Link '+name+' here',form=>{
+     el(form,'p','Only the dashboard block in '+target.file.path+' will change. The previous plan and the rest of the note will be kept.');
+     const ok=toggle(form,'Confirm this note should display '+name,false);ok.required=true;
+     return async()=>{
+      if(!await this.applyPlan(target,key,name,true)){new Notice('This note has multiple dashboard blocks or an unfinished code block. Nothing changed.');return false;}
+      return true;
+     };
+    }).open();
+   }));relink.disabled=!target;
+   btn(actions,'Rename plan',run(async key=>{
+    modal.close();
+    new Editor(this.app,'Rename exam plan',form=>{
+     const input=field(form,'Exam name',this.data.plans[key].name);input.required=true;input.maxLength=100;
+     el(form,'p','Renames the plan, not any note. To refresh the exam label stored inside a note’s block, relink that note to this same plan.','spl-muted');
+     return ()=>{const name=M.str(input.value);if(!name)return false;return this.write(d=>{d.plans[key].name=name;});};
+    }).open();
+   }));
+   btn(actions,'Export Markdown snapshot',run(async key=>{
+    const p=this.data.plans[key];
+    const safe=s=>String(s).replace(/[\r\n]+/g,' ').replace(/[\\<>]/g,'\\$&');
+    const out=['# '+safe(p.name)+' Study Dashboard snapshot','','Exported '+M.day()+'. This is a static copy; it does not edit the dashboard.','','## Syllabus'];
+    const walk=(id,depth)=>{for(const n of M.children(p,id)){out.push('  '.repeat(depth)+'- '+safe(n.title)+' ('+safe(n.status)+')');walk(n.id,depth+1);}};walk('',0);
+    out.push('','## Scheduled revisions');
+    for(const r of M.dueRounds(p)){const cycle=p.cycles.find(x=>x.id===r.cycle);out.push('- '+safe(r.node.title)+' · '+safe(cycle?.name??'One-off')+' · Round '+(r.number||'—')+' · Due '+r.due+(r.done?' · Done '+r.done:''));}
+    for(const [key,heading] of [['materials','Reading material'],['banks','Question banks']]){
+     out.push('','## '+heading);
+     for(const b of p[key]){
+      const subject=b.topic===M.ALL_SUBJECTS?'All subjects':p.nodes.find(n=>n.id===b.topic)?.title??'Unlinked';
+      out.push('- '+safe(b.name)+' · '+safe(subject)+(b.total?key==='banks'?' · '+b.done+'/'+b.total+' questions':' · '+b.total+' units':'')+(b.notes?' · '+safe(b.notes):''));
+      for(const n of M.children(p,'')){
+       if(!M.matchesSubject(b,n.id))continue;
+       const prefix=M.checkKey(n.id,'');
+       for(const [k,date] of Object.entries(b.checks))if(k.startsWith(prefix)){
+        const stage=k.slice(prefix.length), [cycle,num]=stage.split(':');
+        out.push('  - '+safe(n.title)+' · '+(stage==='baseline'?'Before first revision':safe(p.cycles.find(c=>c.id===cycle)?.name??'One-off')+' · Round '+num)+' · Done '+date);
+       }
+      }
+     }
+    }
+    const file=await this.uniqueNote(p.name,key,{exportText:out.join('\n')+'\n'});await this.app.workspace.getLeaf(false).openFile(file);modal.close();
+   }));
+  };
+  modal.open();
+ }
+ setupPlan(attach,{newOnly=false,where=''}={}){
   const entries=Object.entries(this.data.plans);
-  new Editor(this.app,'Set up this dashboard',f=>{
+  new Editor(this.app,newOnly?'New Study Dashboard':'Set up this dashboard',f=>{
+   if(where)el(f,'p',where,'spl-muted');
    const mode=select(f,'Dashboard setup',[['new','Create a new dashboard'],['link','Link an existing plan']],'new');
-   const name=field(f,'Dashboard name','');name.maxLength=100;
+   const name=field(f,newOnly?'Exam name':'Dashboard name','');name.maxLength=100;
    const existing=select(f,'Existing plan',entries.map(([id,p])=>[id,p.name]),entries[0]?.[0]);
    const sync=()=>{name.parentElement.hidden=mode.value!=='new';name.required=mode.value==='new';existing.parentElement.hidden=mode.value!=='link';};
-   mode.addEventListener('change',sync);sync();
+   mode.parentElement.hidden=newOnly;mode.addEventListener('change',sync);sync();
    return async()=>{
-    if(mode.value==='link')return this.data.plans[existing.value]?attach(existing.value):false;
+    if(mode.value==='link')return this.data.plans[existing.value]?attach(existing.value,this.data.plans[existing.value].name):false;
     const title=M.str(name.value);if(!title)return false;
     const key=M.id();
     await this.write(d=>{d.plans[key]=M.fresh(title);});
-    return attach(key);
+    return attach(key,title);
    };
   }).open();
  }
@@ -91,74 +222,79 @@ class Board extends MarkdownRenderChild {
   if(!p){
    const empty=el(r,'section',undefined,'spl-workbench');el(empty,'h2',this.fixed?'Dashboard plan unavailable':'Set up this dashboard');
    el(empty,'p',this.fixed?'The plan linked in this block is missing. Reinsert a dashboard block to choose another plan.':'Create a separate dashboard for this note, or link an existing plan without losing its data.');
-   if(!this.fixed&&this.path)btn(empty,'Set up dashboard',()=>this.plugin.setupPlan(key=>this.plugin.bindNote(this.path,key)),'mod-cta');
+   if(!this.fixed&&this.path)btn(empty,'Set up dashboard',()=>this.plugin.setupPlan(async(key,name)=>{
+    const target=this.plugin.currentNote();
+    if(target?.file.path===this.path&&await this.plugin.applyPlan(target,key,name))return true;
+    return this.plugin.bindNote(this.path,key);
+   }),'mod-cta');
    else if(!this.fixed)el(empty,'p','Open a Markdown note and run Insert Study Dashboard to link a plan.','spl-muted');
    return;
   }
   r.style.setProperty('--spl-accent',p.prefs.color);
-  const top=el(r,'header',undefined,'spl-head');
-  const controls=el(top,'div',undefined,'spl-actions');
-  const choices=Object.entries(d.plans).map(([k,v])=>[k,v.name]);
-  const chosen=select(controls,'Study plan',choices,this.key);
-  chosen.disabled=true;
-  btn(controls,'Rename',()=>this.planEditor());
-  btn(controls,'Pin to note',()=>{
-   const clip=new Modal(this.plugin.app);
-   clip.onOpen=()=>{
-    el(clip.contentEl,'h2','Pin '+p.name);
-    el(clip.contentEl,'p','Paste this whole block into the note for this plan. It will stay on this plan when you switch others.');
-    const value=field(clip.contentEl,'Dashboard block','```study-planner-dashboard\nplan: '+this.key+'\n```','textarea');
-    value.readOnly=true;value.rows=4;value.focus();value.select();
-    btn(clip.contentEl,'Copy plan block',async()=>{
-     try{await navigator.clipboard.writeText(value.value);clip.close();new Notice('Plan block copied.');}
-     catch{value.focus();value.select();new Notice('Copy the selected block with your usual Copy shortcut.');}
-    },'mod-cta');
-   };
-   clip.open();
-  });
-  btn(controls,'Customize',()=>this.customize());
-  this.workbench(r);
-  const grid=el(r,'div',undefined,'spl-grid');grid.dataset.columns=p.prefs.columns;
-  for(const sec of [...p.prefs.order.filter(s=>s==='revisions'||s==='overview'),'syllabus','materials','banks']){
+  const tools=el(r,'div',undefined,'spl-layout-tools');
+  btn(tools,'Customize layout',()=>this.customize(),'spl-layout-button');
+  const grid=el(r,'div',undefined,'spl-grid spl-layout-grid');
+  for(const sec of p.prefs.order){
    if(p.prefs.hidden.includes(sec))continue;
+   if(sec==='workbench'){
+    const board=this.workbench(grid);board.dataset.panel=sec;board.style.setProperty('--spl-panel-width',p.prefs.widths[sec]);continue;
+   }
    const card=el(grid,'section',undefined,'spl-card spl-'+sec);card.setAttribute('aria-label',titles[sec]);
+   card.dataset.panel=sec;card.style.setProperty('--spl-panel-width',p.prefs.widths[sec]);
    const head=el(card,'div',undefined,'spl-card-head');el(head,'h3',titles[sec]);
    this[sec](card,head);
   }
-  if(grid.childElementCount===0)el(r,'p','All panels are hidden. Open Customize to show them.','spl-muted');
+  if(grid.childElementCount===0)el(r,'p','All panels are hidden. Open Customize layout to show them.','spl-muted');
   if(fieldKey){const f=[...r.querySelectorAll('[data-spl-focus]')].find(x=>x.dataset.splFocus===fieldKey);if(f){f.focus({preventScroll:true});if(cursor!==null)f.setSelectionRange(cursor,cursor);}}
- }
- planEditor(){
-  this.edit('Rename plan',form=>{
-   const name=field(form,'Plan name',this.plan.name);name.required=true;name.maxLength=100;
-   return async()=>{if(!M.str(name.value))return false;await this.change(p=>{p.name=M.str(name.value);});};
-  });
  }
  customize(){
   const current=this.plan.prefs;
-  this.edit('Customize dashboard',f=>{
-   const rootLabel=field(f,'Top-level label',current.label);rootLabel.required=true;rootLabel.maxLength=24;
-   const levels=field(f,'Nested labels, separated by commas',current.levels.join(', '));
-   el(f,'p','Example: Reading, LOS, Concept. These labels change the interface, not your existing topics.','spl-muted');
-   const intervals=field(f,'Revision offsets in days, separated by commas',current.revisionDays.join(', '));
-   el(f,'p','Offsets count from the day you schedule a topic. Existing revision dates do not change.','spl-muted');
-   const cols=select(f,'Desktop columns',[['1','One'],['2','Two']],String(current.columns));
-   const height=field(f,'Progress chart height (120–420 px)',String(current.height),'number');height.min=120;height.max=420;
-   const percent=toggle(f,'Show percentages on the chart',current.showPercent);
-   const color=select(f,'Progress accent',M.colors.map((c,i)=>[c,['Blue','Green','Amber','Purple','Rose'][i]]),current.color);
-   const order=[...current.order], hidden=new Set(current.hidden);
-   const holder=el(f,'div',undefined,'spl-order');el(f,'p','Use the arrows to reorder Progress and Revision cycles. Syllabus, Reading Material, and Question banks stay in that order. Uncheck a panel to hide it.','spl-muted');
-   const drawOrder=()=>{holder.replaceChildren();order.forEach((sec,i)=>{
-    const row=el(holder,'div',undefined,'spl-actions');const cb=toggle(row,titles[sec],!hidden.has(sec));cb.addEventListener('change',()=>cb.checked?hidden.delete(sec):hidden.add(sec));
-    for(const offset of [-1,1]){const b=btn(row,offset===-1?'↑':'↓',()=>{[order[i],order[i+offset]]=[order[i+offset],order[i]];drawOrder();});b.setAttribute('aria-label','Move '+titles[sec]+(offset===-1?' up':' down'));b.hidden=!['revisions','overview'].includes(sec);b.disabled=i+offset<0||i+offset>=order.length||!['revisions','overview'].includes(order[i+offset]);}
+  this.edit('Customize layout',f=>{
+   el(f,'p','Drag panels into order, or use the arrows. Choose a width for wider panes; on mobile panels stack.','spl-muted');
+   const order=[...current.order], hidden=new Set(current.hidden), widths={...current.widths};
+   const holder=el(f,'div',undefined,'spl-order');
+   let dragging=null;
+   const drawOrder=(focusPanel,action)=>{holder.replaceChildren();order.forEach((sec,i)=>{
+    const row=el(holder,'div',undefined,'spl-order-row');row.dataset.panel=sec;row.dataset.hidden=String(hidden.has(sec));
+    const title=el(row,'div',undefined,'spl-order-title');
+    const handle=el(title,'span','⠿','spl-drag-handle');handle.draggable=true;handle.title='Drag '+titles[sec];handle.setAttribute('aria-hidden','true');
+    el(title,'strong',titles[sec]);
+    handle.addEventListener('dragstart',e=>{dragging=sec;e.dataTransfer?.setData('text/plain',sec);if(e.dataTransfer)e.dataTransfer.effectAllowed='move';});
+    handle.addEventListener('dragend',()=>{dragging=null;holder.querySelectorAll('.spl-drop').forEach(x=>x.classList.remove('spl-drop'));});
+    row.addEventListener('dragover',e=>{if(!dragging||dragging===sec)return;e.preventDefault();row.classList.add('spl-drop');});
+    row.addEventListener('dragleave',e=>{if(!row.contains(e.relatedTarget))row.classList.remove('spl-drop');});
+    row.addEventListener('drop',e=>{
+     if(!dragging||dragging===sec)return;e.preventDefault();
+     const from=order.indexOf(dragging), to=order.indexOf(sec);
+     const moving=order.splice(from,1)[0];order.splice(to,0,moving);dragging=null;drawOrder();
+    });
+    const size=select(row,titles[sec]+' width',[['4','⅓ · One third'],['6','½ · One half'],['8','⅔ · Two thirds'],['12','Full width']],String(widths[sec]));
+    size.addEventListener('change',()=>{widths[sec]=Number(size.value);});
+    const actions=el(row,'div',undefined,'spl-order-actions');
+    for(const offset of [-1,1]){
+     const direction=offset===-1?'up':'down';
+     const arrow=btn(actions,offset===-1?'↑':'↓',()=>{[order[i],order[i+offset]]=[order[i+offset],order[i]];drawOrder(sec,direction);});
+     arrow.setAttribute('aria-label','Move '+titles[sec]+' '+direction);arrow.disabled=i+offset<0||i+offset>=order.length;
+     if(focusPanel===sec&&action===direction)queueMicrotask(()=>{(arrow.disabled?actions.querySelector('button:not(:disabled)'):arrow)?.focus();});
+    }
+    const hid=hidden.has(sec), visibility=btn(actions,hid?'Show':'Hide',()=>{hid?hidden.delete(sec):hidden.add(sec);drawOrder(sec,'visibility');});
+    visibility.setAttribute('aria-label',(hid?'Show ':'Hide ')+titles[sec]);
+    if(focusPanel===sec&&action==='visibility')queueMicrotask(()=>visibility.focus());
    });};drawOrder();
+   const settings=el(f,'details',undefined,'spl-optional');el(settings,'summary','Labels, progress chart and revision defaults');
+   const rootLabel=field(settings,'Top-level label',current.label);rootLabel.required=true;rootLabel.maxLength=24;
+   const levels=field(settings,'Nested labels, separated by commas',current.levels.join(', '));
+   const intervals=field(settings,'Revision offsets in days, separated by commas',current.revisionDays.join(', '));
+   const height=field(settings,'Progress chart height (120–420 px)',String(current.height),'number');height.min=120;height.max=420;
+   const percent=toggle(settings,'Show percentages on the chart',current.showPercent);
+   const color=select(settings,'Progress accent',M.colors.map((c,i)=>[c,['Blue','Green','Amber','Purple','Rose'][i]]),current.color);
    return async()=>{
     const nextLevels=levels.value.split(',').map(v=>M.str(v,24)).filter(Boolean);
     const nextDays=intervals.value.split(',').map(v=>Number(v.trim()));
     if(!M.str(rootLabel.value)||!nextLevels.length||nextLevels.length>8||!nextDays.length||nextDays.length>12||nextDays.some(v=>!Number.isInteger(v)||v<1||v>3650)){
-     new Notice('Enter a top-level label, up to eight nested labels, and 1–12 revision offsets from 1 to 3,650 days.');return false;
+     settings.open=true;new Notice('Enter a top-level label, up to eight nested labels, and 1–12 revision offsets from 1 to 3,650 days.');return false;
     }
-    return this.change(p=>{p.prefs={label:rootLabel.value,levels:nextLevels,revisionDays:nextDays,columns:Number(cols.value),height:Number(height.value),showPercent:percent.checked,color:color.value,order,hidden:[...hidden]};});
+    return this.change(p=>{p.prefs={label:rootLabel.value,levels:nextLevels,revisionDays:nextDays,widths,height:Number(height.value),showPercent:percent.checked,color:color.value,order,hidden:[...hidden]};});
    };
   });
  }
@@ -375,6 +511,7 @@ class Board extends MarkdownRenderChild {
    }
   }
   if(!cards.childElementCount)el(cards,'p','Add a subject to get started. Then link reading material and question banks and set up a revision cycle.','spl-muted');
+  return top;
  }
  checkResource(parent,key,b,subject,stage,label=b.name){
   const check=M.checkKey(subject.id,stage), checked=!!b.checks[check];
@@ -386,7 +523,8 @@ class Board extends MarkdownRenderChild {
  banks(card,head){this.resources(card,head,'banks');}
  resources(card,head,key){
   const isBank=key==='banks';
-  if(!this.plan[key].length)el(card,'p',isBank?'No question banks yet. Use the quick add above.':'No reading material yet. Use the quick add above.','spl-muted');
+  if(this.plan.prefs.hidden.includes('workbench'))btn(head,isBank?'Add question bank':'Add reading material',()=>this.resourceEditor(key));
+  if(!this.plan[key].length)el(card,'p',isBank?'No question banks yet.':'No reading material yet.','spl-muted');
   for(const b of this.plan[key]){
    const row=el(card,'div',undefined,'spl-record'), detail=el(row,'div',undefined,'spl-record-details');
    const all=b.topic===M.ALL_SUBJECTS, subjects=M.children(this.plan,'').filter(s=>M.matchesSubject(b,s.id));

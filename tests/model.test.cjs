@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),m=require('../src/model.cjs');
 const n=(id,parent='',status='Not started')=>({id,parent,title:id,status,rounds:[]});
 const syllabus=()=>({...m.fresh('General studies'),nodes:[n('Subject'),n('Topic A','Subject','Done'),n('Topic B','Subject'),n('Other','Subject'),n('Subtopic','Other','In progress')]});
-test('first settings are revision-first, new project data isolated',()=>{assert.equal(m.prefs().order[0],'revisions');const a=m.normalize(null),b=m.normalize(null);a.plans.default.nodes.push(n('A'));assert.equal(b.plans.default.nodes.length,0);});
+test('first settings are revision-first, new project data isolated',()=>{assert.equal(m.prefs().order[0],'workbench');const a=m.normalize(null),b=m.normalize(null);a.plans.default.nodes.push(n('A'));assert.equal(b.plans.default.nodes.length,0);});
 test('plan preferences and completion survive serialization',()=>{const a=m.normalize(null);a.plans.default=syllabus();a.plans.default.prefs.hidden=['overview'];a.plans.default.prefs.levels=['Reading','LOS'];const b=m.normalize(JSON.parse(JSON.stringify(a)));assert.deepEqual(b.plans.default.prefs.levels,['Reading','LOS']);assert.deepEqual(b.plans.default.prefs.hidden,['overview']);assert.equal(b.plans.default.nodes.find(x=>x.id==='Topic A').status,'Done');});
 test('leaf progress avoids double-counting subject and branch containers',()=>{const p=syllabus();assert.deepEqual(m.tally(p),{total:3,results:[1,1,1],percent:33});assert.deepEqual([...m.subtree(p,'Other')],['Other','Subtopic']);});
 test('concurrent named cycles and one-offs are independent',()=>{const p=syllabus();
@@ -57,3 +57,31 @@ test('resource completion scopes to subject within a round and shared bank count
  two.banks[0].topic='b';
  assert.equal(norm(two).banks[0].checks[m.checkKey('a','baseline')],'2026-12-19');
 });
+
+test('note edits replace only a blank dashboard fence, safely relink, and preserve CRLF/body',()=>{
+ const n=require('../src/notes.cjs');
+ const text='# Keep my title\r\n\r\nNotes\r\n\r\n```study-planner-dashboard\r\n```\r\n\r\nMore notes.';
+ const apply=(src,e)=>src.slice(0,e.from)+e.value+src.slice(e.to);
+ const first=apply(text,n.nextEdit(text,'abc','CFA'));
+ assert.equal(first,'# Keep my title\r\n\r\nNotes\r\n\r\n```study-planner-dashboard\r\nplan: abc\r\nexam: "CFA"\r\n```\r\n\r\nMore notes.');
+ assert.equal(n.nextEdit(first,'def','CA'),null);
+ assert.equal(n.nextEdit(text,'def','CA',{bound:'abc'}),null);
+ assert.match(apply(first,n.nextEdit(first,'def','CA',{relink:true})),/plan: def/);
+ assert.equal(n.nextEdit(text+text,'def','CA',{relink:true}),null);
+ assert.equal(n.nextEdit('```\nunclosed example\n','def','CA'),null);
+ assert.equal(n.fences('````md\n'+n.block('abc','Demo')+'\n````').all.length,0);
+ assert.equal(n.nameStem('   ../ \\ Exam: Business?  '),'Exam Business');
+});
+
+ test('panel widths, hide and order persist independently by exam',()=>{
+ const first=m.fresh('CFA'), second=m.fresh('CA');
+ first.prefs.order=['revisions','materials','workbench','banks','syllabus','overview'];
+ first.prefs.hidden=['overview'];first.prefs.widths={materials:4,banks:8,revisions:11};
+ const restored=m.normalize(JSON.parse(JSON.stringify({plans:{first,second}})));
+ assert.deepEqual(restored.plans.first.prefs.order,first.prefs.order);
+ assert.equal(restored.plans.first.prefs.widths.materials,4);
+ assert.equal(restored.plans.first.prefs.widths.banks,8);
+ assert.equal(restored.plans.first.prefs.widths.revisions,12);
+ assert.deepEqual(restored.plans.first.prefs.hidden,['overview']);
+ assert.equal(restored.plans.second.prefs.widths.materials,6);
+ });

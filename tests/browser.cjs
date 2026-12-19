@@ -10,18 +10,22 @@ const {chromium}=require(process.env.PLAYWRIGHT_DIR??'playwright');
   await page.setContent('<main id="note"></main><aside id="pinned"></aside><aside id="ca"></aside><aside id="cfa"></aside><aside id="linked"></aside><div id="modals"></div>');
   await page.addStyleTag({content:readFileSync('styles.css','utf8')});
   await page.addScriptTag({content:
-  `const module={exports:{}};class MockPlugin{constructor(){this.app={};}loadData(){return Promise.resolve(window.stored??null);}saveData(data){window.stored=JSON.parse(JSON.stringify(data));return Promise.resolve();}registerMarkdownCodeBlockProcessor(lang,cb){this.block=[lang,cb];}addCommand(cmd){(this.commands??={})[cmd.id]=cmd;}}
+  `const module={exports:{}};class MockPlugin{constructor(){
+    this.app={vault:{getAbstractFileByPath:p=>window.notes[p]?.file??null,getMarkdownFiles:()=>Object.values(window.notes).map(n=>n.file),cachedRead:async f=>window.notes[f.path].text,process:async(f,fn)=>{const n=window.notes[f.path];n.text=fn(n.text);},create:async(p,t)=>{if(window.notes[p])throw Error('Exists');return window.seedNote(p,t);}},workspace:{getActiveFile:()=>window.notes[window.activeNote]?.file,getActiveViewOfType:()=>window.notes[window.activeNote]?.view,getLeaf:()=>({openFile:async f=>{window.activeNote=f.path;window.opens.push(f.path);}})}};
+   }loadData(){return Promise.resolve(window.stored??null);}saveData(data){window.stored=JSON.parse(JSON.stringify(data));return Promise.resolve();}registerMarkdownCodeBlockProcessor(lang,cb){this.block=[lang,cb];}addCommand(cmd){(this.commands??={})[cmd.id]=cmd;}}
    class MockChild{constructor(el){this.containerEl=el;}}
    class MockModal{open(){this.contentEl=document.createElement('div');this.contentEl.setAttribute('role','dialog');document.querySelector('#modals').append(this.contentEl);this.onOpen();}close(){this.onClose();this.contentEl.remove();}}
    class MockNotice{constructor(message){window.errors.push(message);}}
-   const require=()=>({Plugin:MockPlugin,MarkdownRenderChild:MockChild,Modal:MockModal,Notice:MockNotice}); window.errors=[];\n`+
+   const require=()=>({Plugin:MockPlugin,MarkdownRenderChild:MockChild,Modal:MockModal,Notice:MockNotice}); window.errors=[];window.notes={};window.opens=[];window.activeNote=null;
+   window.seedNote=(path,text)=>{const n={file:{path,extension:'md'},text,mode:'source'};n.view={file:n.file,getMode:()=>n.mode,editor:{getValue:()=>n.text,offsetToPos:offset=>offset,replaceRange:(value,from,to)=>{n.fromEditor=true;n.text=n.text.slice(0,from)+value+n.text.slice(to);}}};window.notes[path]=n;return n.file;};\n`+
    readFileSync('main.js','utf8')+
-  `\nwindow.loadBoard=async()=>{const plugin=new module.exports;await plugin.onload();if(plugin.block[0]!=='study-planner-dashboard')throw new Error('incorrect plugin entry');plugin.block[1]('plan: default',document.querySelector('#note'),{addChild(c){c.onload();}});window.pinBoard=(block)=>plugin.block[1](block,document.querySelector('#pinned'),{addChild(c){c.onload();}});window.renderNote=(id,source,sourcePath)=>plugin.block[1](source,document.getElementById(id),{sourcePath,addChild(c){c.onload();}});window.insertBoard=()=>{window.inserted='';plugin.commands['insert-dashboard'].editorCallback({replaceSelection(text){window.inserted=text}});};};`});
+  `\nwindow.loadBoard=async()=>{const plugin=new module.exports;await plugin.onload();if(plugin.block[0]!=='study-planner-dashboard')throw new Error('incorrect plugin entry');plugin.block[1]('plan: default',document.querySelector('#note'),{addChild(c){c.onload();}});window.pinBoard=(block)=>plugin.block[1](block,document.querySelector('#pinned'),{addChild(c){c.onload();}});window.renderNote=(id,source,sourcePath)=>plugin.block[1](source,document.getElementById(id),{sourcePath,addChild(c){c.onload();}});window.command=id=>plugin.commands[id].callback();window.insertBoard=()=>{window.inserted='';plugin.commands['insert-dashboard'].editorCallback({replaceSelection(text){window.inserted=text}});};};`});
   await page.evaluate(()=>window.loadBoard());
   const note=page.locator('#note');
   const dialog=page.getByRole('dialog');
   const save=async()=>{await dialog.getByRole('button',{name:'Save',exact:true}).click();try{await dialog.waitFor({state:'hidden'});}catch(e){console.error(await page.evaluate(()=>window.errors)); throw e;}};
-  await note.getByRole('button',{name:'Customize'}).click();
+  await note.getByRole('button',{name:'Customize layout'}).click();
+  await dialog.getByText('Labels, progress chart and revision defaults').click();
   await dialog.getByLabel('Nested labels, separated by commas').fill('Reading, LOS, Concept');
   await save();
   await note.getByRole('button',{name:'+ Subject'}).click();
@@ -128,13 +132,30 @@ const {chromium}=require(process.env.PLAYWRIGHT_DIR??'playwright');
    assert.equal(await subjectCheck('Derivatives',item).isChecked(),false);
   }
   await note.getByText('9 / 50 questions',{exact:true}).waitFor();
-  await note.getByRole('button',{name:'Pin to note',exact:true}).click();
-  const pinnedBlock=await dialog.getByLabel('Dashboard block').inputValue();assert.match(pinnedBlock,/plan: default/);
-  await page.evaluate(block=>{document.querySelector('#modals').replaceChildren();window.pinBoard(block);},pinnedBlock);
-  const pinned=page.locator('#pinned');
-  await pinned.getByRole('heading',{name:'Fixed Income',exact:true}).waitFor();
+  assert.equal(await note.getByRole('button',{name:'Pin to note',exact:true}).count(),0);
+  assert.equal(await note.getByRole('button',{name:'Rename',exact:true}).count(),0);
+  assert.equal(await note.getByLabel('Study plan',{exact:true}).count(),0);
+  await note.getByRole('button',{name:'Customize layout',exact:true}).click();
+  const row=key=>dialog.locator('.spl-order-row[data-panel='+key+']');
+  await row('materials').locator('.spl-drag-handle').dragTo(row('revisions'));
+  assert.equal(await dialog.locator('.spl-order-row').nth(1).getAttribute('data-panel'),'materials');
+  await dialog.getByRole('button',{name:'Move Question banks up'}).click();
+  await dialog.getByLabel('Reading Material width').selectOption('4');
+  await dialog.getByLabel('Question banks width').selectOption('8');
+  await dialog.getByRole('button',{name:'Hide Progress',exact:true}).click();
+  await save();
+  assert.equal(await note.getByRole('region',{name:'Progress',exact:true}).count(),0);
+  const panel=key=>note.locator('.spl-layout-grid > [data-panel='+key+']');
+  assert.equal(await panel('materials').evaluate(x=>x.style.getPropertyValue('--spl-panel-width')),'4');
+  assert.equal(await panel('banks').evaluate(x=>x.style.getPropertyValue('--spl-panel-width')),'8');
+  assert.equal(await note.locator('.spl-layout-grid > section').nth(1).getAttribute('data-panel'),'materials');
+  await note.getByRole('button',{name:'Customize layout',exact:true}).click();
+  await dialog.getByRole('button',{name:'Show Progress',exact:true}).click();
+  await save();
+  await note.getByRole('region',{name:'Progress',exact:true}).waitFor();
   await page.evaluate(()=>window.loadBoard());
   await note.getByText('Explain duration',{exact:true}).waitFor();
+  assert.equal(await panel('materials').evaluate(x=>x.style.getPropertyValue('--spl-panel-width')),'4');
   await bank.getByText(/6 \/ 30 done/).waitFor();
   await rev.getByLabel('Rounds',{exact:true}).selectOption('done');
   assert.equal(await rev.getByRole('button',{name:'Undo',exact:true}).count(),1);
@@ -167,6 +188,49 @@ const {chromium}=require(process.env.PLAYWRIGHT_DIR??'playwright');
    assert.equal(await check.isChecked(),true);
   }
   await linked.getByRole('heading',{name:'Direct Tax',exact:true}).waitFor();
+  const custom='CFA study dashboard.md', original='# My CFA study dashboard\n\nKeep this paragraph.\n\n```study-planner-dashboard\n```\n\nKeep trailing notes.\n';
+  await page.evaluate(([path,text])=>{window.seedNote(path,text);window.activeNote=path;},[custom,original]);
+  await page.evaluate(()=>window.command('open-dashboard-note'));
+  assert.equal(await page.evaluate(()=>window.activeNote),custom);
+  assert.equal(await page.evaluate(()=>window.opens.length),0);
+  await page.evaluate(()=>{window.errors=[];return window.command('new-dashboard-note');});
+  await dialog.getByLabel('Exam name').fill('CFA Level II');await save();
+  const customAfter=await page.evaluate(path=>window.notes[path],custom);
+  assert.ok(customAfter.fromEditor);assert.match(customAfter.text,/exam: "CFA Level II"/);
+  assert.equal(customAfter.text.replace(/plan: [a-f0-9]{32}\nexam: "CFA Level II"\n/,''),original);
+  const aKey=/plan: ([a-f0-9]+)/.exec(customAfter.text)[1];
+  await page.evaluate(()=>{window.seedNote('CA preparation.md','# CA notes\n\nDo not change my title.\n');window.activeNote='CA preparation.md';window.notes[window.activeNote].mode='preview';return window.command('new-dashboard-note');});
+  await dialog.getByLabel('Exam name').fill('CA Final');await save();
+  const other=await page.evaluate(()=>window.notes['CA preparation.md']);
+  assert.match(other.text,/^# CA notes\n\nDo not change my title\./);
+  assert.match(other.text,/exam: "CA Final"/);assert.equal(other.fromEditor,undefined);
+  assert.notEqual(/plan: ([a-f0-9]+)/.exec(other.text)[1],aKey);
+  await page.evaluate(()=>window.command('manage-dashboard-notes'));
+  await dialog.getByLabel('Study dashboard').selectOption({label:'CFA Level II'});
+  await dialog.getByRole('button',{name:'Open dashboard note',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.activeNote),custom);
+  await page.evaluate(()=>window.command('manage-dashboard-notes'));
+  await dialog.getByLabel('Study dashboard').selectOption({label:'CA Final'});
+  await dialog.getByRole('button',{name:'Link or relink current note',exact:true}).click();
+  await dialog.getByText('Only the dashboard block',{exact:false}).waitFor();
+  await dialog.getByRole('checkbox',{name:'Confirm this note should display CA Final'}).check();await save();
+  const check=await page.evaluate(([path,key])=>({text:window.notes[path].text,old:window.stored.plans[key].name}),[custom,aKey]);
+  assert.match(check.text,/exam: "CA Final"/);assert.equal(check.old,'CFA Level II');
+  assert.equal(check.text.replace(/plan: [a-f0-9]{32}\nexam: "CA Final"\n/,''),original);
+  await page.evaluate(()=>{window.activeNote=null;window.seedNote('IELTS Study Dashboard.md','Existing file, never overwrite');return window.command('new-dashboard-note');});
+  await dialog.getByLabel('Exam name').fill('IELTS');await save();
+  assert.equal(await page.evaluate(()=>window.activeNote),'IELTS Study Dashboard 2.md');
+  assert.equal(await page.evaluate(()=>window.notes['IELTS Study Dashboard.md'].text),'Existing file, never overwrite');
+  await page.evaluate(()=>window.command('manage-dashboard-notes'));
+  await dialog.getByLabel('Study dashboard').selectOption({label:'CFA Level II'});
+  await dialog.getByRole('button',{name:'Rename plan',exact:true}).click();
+  await dialog.getByLabel('Exam name').fill('CFA Level II 2027');await save();
+  await page.evaluate(()=>window.command('manage-dashboard-notes'));
+  await dialog.getByLabel('Study dashboard').selectOption({label:'My study plan'});
+  await dialog.getByRole('button',{name:'Export Markdown snapshot',exact:true}).click();await dialog.waitFor({state:'hidden'});
+  const snapshot=await page.evaluate(()=>window.notes[window.activeNote].text);
+  assert.match(snapshot,/## Syllabus[\s\S]+Fixed Income/);assert.match(snapshot,/## Scheduled revisions/);assert.match(snapshot,/## Question banks[\s\S]+Shared question bank/);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1),false);
   assert.deepEqual(await page.evaluate(()=>window.errors),[]);
   await page.close();console.log(width+'px: nested labels and progress; two named cycles; revision history; linked bank; isolation and reload.');

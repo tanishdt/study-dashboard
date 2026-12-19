@@ -23,11 +23,12 @@ After the source repository has a GitHub release, install and enable **Obsidian4
 
 ## Open the dashboard
 
-- Run **Study Dashboard: Insert Study Dashboard** in the note where you want a dashboard. Choose **Create a new dashboard** for a separate course or exam, or **Link an existing plan** to reuse a dashboard and all its data. The command inserts the linked block itself. You do not need to copy a plan ID.
-- **Study Dashboard: Open Study Dashboard** opens the default note. If an old note contains an unlinked dashboard block, choose **Set up dashboard → Link an existing plan** to reconnect the original data (often named **My study plan**), or create another separate dashboard. More than one old blank dashboard in the same note uses that note’s saved link.
-- Use Reading view or Live Preview to see the dashboard; Source mode shows the block text. The note title is Obsidian’s own title.
-- To make separate **CFA** and **CA** dashboards, run the insert command in each of those notes and create a different dashboard in each. They keep their own subjects, resources, revision cycles and preferences even when both notes are open or Obsidian restarts. An inserted block remains linked if the note is renamed.
-- If you intentionally want to show the same plan in two notes, choose **Link an existing plan** in the second note. **Pin to note → Copy plan block** is also available for pasting into another note.
+- In the Obsidian command palette (**Ctrl+P** or **Cmd+P**), run **New Study Dashboard**, enter the **Exam name**, and save. In a Markdown note with no dashboard, it adds the new dashboard without changing the note’s file name, heading, or existing text. A single unused, empty dashboard block is reused. If the note is already linked, has multiple dashboard blocks, or has an unfinished code block, the form explains that saving creates a separate note instead of overwriting anything.
+- **Open Study Dashboard** stays in the Markdown note you are working in. If it already has a dashboard, the command focuses it when rendered. If there is no dashboard, choose **Create a new dashboard** or **Link an existing plan**. If no Markdown note is active, it opens the manager rather than silently redirecting to a shared file.
+- **Manage Study Dashboards** lists plans and lets you open a linked note, create another linked note, link or relink the current note with confirmation, rename a plan, and export a Markdown snapshot. Renaming a plan never renames its linked note. When creating a new note, an existing filename is left intact and a numbered suffix is used.
+- The existing **Insert Study Dashboard** command still offers Create and Link from the Markdown editor. The code block stores both a stable `plan:` ID and a readable `exam:` label. That label records the plan name at the time the block was written. To refresh it after renaming a plan, link that note to the same plan in the manager.
+- An older unlinked block still offers **Set up dashboard → Link an existing plan** so you can reconnect prior data, often named **My study plan**. A legacy note that already has a working link is left as it is unless you choose to relink it.
+- Use Live Preview or Reading view to see the dashboard. Source mode shows the block. **Ctrl+E** toggles views of the same note; it does not change its filename or heading.
 
 ## 1. Build the syllabus
 
@@ -85,17 +86,17 @@ To add an existing subject to a cycle already underway, open **Edit cycle → At
 - The resource checkbox appears in both the top workspace and the lower list. Check it in either place and both reflect the new state immediately. The checkbox is scoped to that subject, named cycle, and round, so future rounds start unchecked and completed rounds keep their history.
 - In a shared resource’s lower collection entry, use **Completion by subject** to see or update each subject’s checkbox. Switching a resource between one subject and **All subjects** preserves earlier checkmarks with their original subject and round.
 - Completing a book or a bank does not mark the syllabus topics reviewed or change their due dates. Use **Done** in the revision queue to complete a topic’s scheduled revision. Review past rounds with the subject’s stage selector.
-- The lower sections appear in this order: **Syllabus → Reading Material → Question banks**. Existing topic-linked banks migrate to their parent subject; original question totals and counts are preserved. Existing topic and cycle completion dates are unchanged.
+- By default the lower sections appear in this order: **Syllabus → Reading Material → Question banks**. Existing topic-linked banks migrate to their parent subject; original question totals and counts are preserved. Existing topic and cycle completion dates are unchanged.
 
 ## 4. Customize layout and graphs
 
-Open **Customize** to edit labels, default one-off revision offsets, and the desktop grid. Use arrows to reorder Revision cycles and Progress, and checkboxes to show or hide lower panels. Narrow panes automatically use one column. Progress chart height is adjustable from 120 to 420 px, with five accent options and a choice between percentages and completed/total counts. Each plan remembers its own preferences. Revision cards and question banks also show progress bars with exact counts.
+Click **Customize layout**. Drag a panel by its handle or use its up/down arrows; choose **One third**, **One half**, **Two thirds**, or **Full width**, and use **Hide** or **Show** to toggle visibility. Narrow panes automatically stack panels. The dashboard saves layout per exam. Hiding a panel never deletes its data.
 
-Revision cycles and Syllabus are full-width reading sections. The revision workspace adapts from a subject-by-subject table on wide panels to stacked cards in narrow panes. A hidden panel’s data remains in the plan. Use **Customize** to show it again.
+The same dialog has advanced controls for syllabus labels, default revision offsets, chart height, accent and count display. Revision, syllabus, reading, and practice panels use distinct theme-aware colors. Notes are bound automatically; there is no manual pinning button. Use the **Manage Study Dashboards** command for plan names and links.
 
 ## Storage, privacy and backing up
 
-Study Dashboard saves plans, syllabus status, revision dates and completion, question banks, and preferences in `.obsidian/plugins/study-planner-dashboard/data.json` (or the corresponding custom configuration folder). The Markdown block displays the information, but the information is not written into that note. Include this file when making vault backups or copying to another device. Obsidian’s own sync settings determine whether plugin data reaches other devices; avoid simultaneous writes from multiple devices if your sync system does not merge JSON.
+Study Dashboard saves plans, syllabus status, revision dates and completion, question banks, and preferences in `.obsidian/plugins/study-planner-dashboard/data.json` (or the corresponding custom configuration folder). The linked Markdown note stores the plan ID and exam label, not the live data. For a human or AI to read the study data from the file explorer, use **Manage Study Dashboards → Export Markdown snapshot**. It creates a new, readable Markdown note containing the syllabus and statuses, dated revision rounds, reading materials, banks and progress, and recorded resource checkmarks. The snapshot is separate and static. Dashboard settings, internal plan and note links, and the live plan records stay in `data.json`; use that file for backups. Include this file when making vault backups or copying to another device. Obsidian’s own sync settings determine whether plugin data reaches other devices; avoid simultaneous writes from multiple devices if your sync system does not merge JSON.
 
 Session timing is in **Study Log**, not in this plugin. There are no AI calls, remote databases, accounts, analytics or online dependencies in the plugin runtime. No scheduling alarms are sent; the revision queue shows them when you open it.
 
@@ -109,6 +110,6 @@ npm run build
 npm test
 ```
 
-The tree includes reproducible sources under `src/`, model tests, a built plugin, and an optional Chromium UI integration test (`tests/browser.cjs`; set `PLAYWRIGHT_DIR` and `CHROMIUM_PATH` for an external Playwright install). To publish, push this tree to the dedicated repository, then push tag `v1.1.1`. The GitHub workflow validates the manifest, builds the plugin, runs tests, and attaches `main.js`, `manifest.json`, and `styles.css` to the release.
+The tree includes reproducible sources under `src/`, model tests, a built plugin, and an optional Chromium UI integration test (`tests/browser.cjs`; set `PLAYWRIGHT_DIR` and `CHROMIUM_PATH` for an external Playwright install). To publish, push this tree to the dedicated repository, then push tag `v1.1.2`. The GitHub workflow validates the manifest, builds the plugin, runs tests, and attaches `main.js`, `manifest.json`, and `styles.css` to the release.
 
 Created by **[Tanish Vijay](https://tanish.digital)**. MIT licensed. When reusing or redistributing the source, retain its attribution and the MIT copyright and license notice.

@@ -91,3 +91,36 @@
 .spl-root button:disabled{cursor:default}
 .spl-shared-checks{margin:.35em 0;padding:.3em .55em;border:1px solid var(--background-modifier-border,#d2d9e6);border-radius:.5em}
 .spl-shared-checks summary{font-size:.78em;color:var(--text-muted,#546278);cursor:pointer}
+
+/* Named exam notes keep their own layout; colors label what the panels do. */
+.spl-layout-tools{display:flex;justify-content:flex-end;margin:.15rem 0 .6rem}
+.spl-layout-tools .spl-layout-button{font-weight:650}
+.spl-grid.spl-layout-grid{grid-template-columns:repeat(12,minmax(0,1fr));align-items:start;gap:.8rem}
+.spl-layout-grid>[data-panel]{min-width:0;grid-column:span var(--spl-panel-width,12);margin:0;--spl-panel-accent:var(--spl-accent)}
+.spl-layout-grid>[data-panel="workbench"]{container-type:inline-size}
+.spl-layout-grid>[data-panel="revisions"],.spl-order-row[data-panel="revisions"]{--spl-panel-accent:#995fe8}
+.spl-layout-grid>[data-panel="overview"],.spl-order-row[data-panel="overview"]{--spl-panel-accent:#16a8ca}
+.spl-layout-grid>[data-panel="syllabus"],.spl-order-row[data-panel="syllabus"]{--spl-panel-accent:#26a77a}
+.spl-layout-grid>[data-panel="materials"],.spl-order-row[data-panel="materials"]{--spl-panel-accent:#d18a21}
+.spl-layout-grid>[data-panel="banks"],.spl-order-row[data-panel="banks"]{--spl-panel-accent:#d75188}
+.spl-layout-grid>.spl-card{border-top:3px solid var(--spl-panel-accent);background:color-mix(in srgb,var(--spl-panel-accent) 6%,var(--background-secondary,#f8f9fb))}
+.spl-layout-grid>.spl-card .spl-card-head > h3{display:flex;gap:.45rem;align-items:center}
+.spl-layout-grid>.spl-card .spl-card-head > h3::before{content:"";display:block;width:.55rem;height:.55rem;flex-shrink:0;border-radius:50%;background:var(--spl-panel-accent)}
+.spl-layout-grid>.spl-card progress{--spl-accent:var(--spl-panel-accent)}
+.spl-editor .spl-order-row{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem .7rem;border:1px solid var(--background-modifier-border,#cad4e2);border-inline-start:3px solid var(--spl-panel-accent,#5188df);padding:.45rem .55rem;border-radius:.55rem;background:color-mix(in srgb,var(--spl-panel-accent,#5188df) 8%,var(--background-primary,#fff))}
+.spl-editor .spl-order-row[data-hidden="true"]{opacity:.68}
+.spl-editor .spl-order-row.spl-drop{outline:2px solid var(--interactive-accent,#2563b3)}
+.spl-order-title{display:flex;flex:1 1 10rem;align-items:center;gap:.55rem}
+.spl-drag-handle{cursor:grab;font-size:1.25em;color:var(--text-muted,#525f76);padding:.15rem .3rem;user-select:none}
+.spl-drag-handle:active{cursor:grabbing}
+.spl-editor .spl-order-row .spl-field{flex:1 1 8rem;margin:0}
+.spl-order-actions{display:flex;gap:.33rem;margin-left:auto}
+.spl-order-actions button{min-width:2.2em}
+@container(max-width:690px){.spl-grid.spl-layout-grid{gap:.7rem}.spl-layout-grid>[data-panel]{grid-column:1/-1}}
+/* Keep the resource colors consistent in both the workbench and lower panels. */
+.spl-subject>.spl-subject-resources:nth-of-type(2){--spl-topic:#d18a21}
+.spl-subject>.spl-subject-resources:nth-of-type(3){--spl-topic:#d75188}
+.spl-subject>.spl-subject-resources>.spl-kicker{display:inline-block;padding:.16rem .43rem;border-radius:.32rem;border-inline-start:2px solid var(--spl-topic);background:color-mix(in srgb,var(--spl-topic) 17%,var(--spl-surface));color:var(--spl-ink)}
+.spl-subject>.spl-subject-resources input:checked{accent-color:var(--spl-topic)}
+.spl-hero-tally>div{background:linear-gradient(180deg,color-mix(in srgb,var(--stat-accent,var(--spl-accent)) 15%,var(--spl-surface)),var(--spl-surface))}
+.spl-layout-grid>.spl-card .spl-card-head>h3::before{box-shadow:0 0 0 3px color-mix(in srgb,var(--spl-panel-accent) 16%,transparent)}

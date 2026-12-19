@@ -29,4 +29,4 @@ jobs:
         run: |
           tag="v$(node -p 'require("./manifest.json").version')"
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
-          gh release create "$tag" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "Study Dashboard ${tag#v}" --notes "Reading material and question banks can now link to all subjects in an exam plan, including subjects added later. Completion remains separate by subject and revision round."
+          gh release create "$tag" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "Study Dashboard ${tag#v}" --notes "New and Manage commands work with named exam dashboards. Opening the dashboard stays in your current Markdown note and no longer changes the note you are editing. Automatic note links, colorful panels, and saved drag-and-drop layouts are included. See the README for the Markdown file trail."
