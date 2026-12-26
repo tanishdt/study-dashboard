@@ -124,3 +124,46 @@
 .spl-subject>.spl-subject-resources input:checked{accent-color:var(--spl-topic)}
 .spl-hero-tally>div{background:linear-gradient(180deg,color-mix(in srgb,var(--stat-accent,var(--spl-accent)) 15%,var(--spl-surface)),var(--spl-surface))}
 .spl-layout-grid>.spl-card .spl-card-head>h3::before{box-shadow:0 0 0 3px color-mix(in srgb,var(--spl-panel-accent) 16%,transparent)}
+
+/* Default: compact revision-only view, independent of advanced panel settings. */
+.spl-root:has(.spl-glance) > .spl-layout-tools:empty{display:none}
+.spl-glance{--spl-rule:var(--background-modifier-border,#d5dce5);color:var(--text-normal,#1d2533);font-size:var(--font-ui-medium,14px)}
+.spl-glance-header{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.spl-glance-header h2{font-size:clamp(1.35rem,4cqw,1.9rem);letter-spacing:-.035em}
+.spl-glance-header p{margin:.35rem 0 0}
+.spl-glance-actions,.spl-glance-row-actions{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+.spl-glance-list{display:flex;flex-direction:column;gap:.55rem}
+.spl-glance-card{border:1px solid var(--spl-rule);border-radius:.65rem;background:var(--background-primary,#fff);overflow:hidden}
+.spl-glance-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(6.7rem,auto) minmax(6rem,auto);align-items:center;gap:.65rem;padding:.65rem .8rem;min-width:0}
+.spl-glance-row + .spl-glance-row,.spl-glance-children{border-top:1px solid var(--spl-rule)}
+.spl-glance-name{display:flex;align-items:center;min-width:0;gap:.4rem}
+.spl-glance-name h3{font-size:1rem;font-weight:700;min-width:0}
+.spl-glance-name strong{font-weight:500;min-width:0}
+.spl-glance-children{padding-left:.75rem;background:var(--background-secondary,#f7f9fb)}
+.spl-glance-children .spl-glance-children{margin-left:.55rem;border-left:1px solid var(--spl-rule)}
+.spl-glance-state{display:flex;flex-direction:column;align-items:start;gap:.12rem}
+.spl-cycle-badge{font-weight:700;white-space:nowrap;border-radius:1em;line-height:1.4;padding:.26em .65em;color:var(--text-normal,#1d2533);background:color-mix(in srgb,#377ddb 19%,var(--background-primary,#fff));border:1px solid color-mix(in srgb,#377ddb 35%,var(--spl-rule))}
+.spl-cycle-badge[data-cycle="1"]{background:var(--background-secondary,#eef1f6);border-color:var(--spl-rule)}
+.spl-cycle-badge[data-cycle="2"]{background:color-mix(in srgb,#377ddb 17%,var(--background-primary,#fff))}
+.spl-cycle-badge[data-cycle="3"],.spl-cycle-badge[data-cycle="4"]{background:color-mix(in srgb,#249866 18%,var(--background-primary,#fff));border-color:color-mix(in srgb,#249866 45%,var(--spl-rule))}
+.spl-cycle-badge.spl-mixed{background:color-mix(in srgb,#df9c38 17%,var(--background-primary,#fff));border-color:color-mix(in srgb,#df9c38 45%,var(--spl-rule))}
+.spl-glance-row-actions{justify-content:flex-end}
+.spl-root .spl-glance-icon{font-size:1.12rem;min-width:2rem;padding:.1rem .3rem;background:transparent;box-shadow:none}
+.spl-root .spl-glance-done{color:var(--text-normal,#1d2533);font-weight:600;background:color-mix(in srgb,#249866 14%,var(--background-primary,#fff));border:1px solid color-mix(in srgb,#249866 40%,var(--spl-rule))}
+.spl-root .spl-glance-add,.spl-root .spl-glance-more{background:transparent;border:1px solid var(--spl-rule);box-shadow:none}
+.spl-glance-empty{border:1px dashed var(--spl-rule);border-radius:.65rem;padding:1.15rem;text-align:center}
+@container(max-width:480px){
+ .spl-glance-row{grid-template-columns:minmax(0,1fr) auto;gap:.3rem .6rem;padding:.55rem .6rem}
+ .spl-glance-row-actions{grid-column:1/-1;justify-content:flex-end}
+ .spl-glance-row-actions button{min-height:34px}
+ .spl-glance-state{align-items:end}
+ .spl-glance-children{padding-left:.4rem}
+ .spl-glance-header{gap:.5rem}
+}
+@container(max-width:480px){
+ .spl-glance-topic{grid-template-columns:minmax(0,1fr) auto auto;gap:.25rem .45rem}
+ .spl-glance-topic .spl-glance-row-actions{grid-column:auto;gap:.15rem}
+ .spl-glance-topic .spl-glance-done{font-size:0;min-width:2rem;padding:.1rem .3rem}
+ .spl-glance-topic .spl-glance-done::after{content:"✓";font-size:1rem}
+ .spl-glance-topic .spl-glance-icon{min-width:1.6rem}
+}

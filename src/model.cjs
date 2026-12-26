@@ -12,7 +12,7 @@ const prefs = () => ({label:'Subject',levels:['Chapter','Topic','Subtopic','Lear
 const fresh = (name='My study plan') => ({name,nodes:[],banks:[],materials:[],cycles:[],prefs:prefs()});
 const id = () => Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)), n=>n.toString(16).padStart(8,'0')).join('');
 function normalize(raw){
-  const output={version:4,active:'',plans:{},notePlans:{}};
+  const output={version:5,active:'',plans:{},notePlans:{}};
   if(raw && typeof raw==='object' && raw.plans && typeof raw.plans==='object') {
     for(const [key,p] of Object.entries(raw.plans)){
       if(!/^[\w-]{1,80}$/.test(key)||!Object.hasOwn(raw.plans,key)||['__proto__','constructor','prototype'].includes(key)||!p||typeof p!=='object') continue;
@@ -38,8 +38,9 @@ function normalize(raw){
       for(const n of Array.isArray(p.nodes)?p.nodes:[]){
         if(!n||!str(n.title)||!str(n.id)||seen.has(n.id))continue;
         seen.add(n.id);
-        const rounds=new Set();
+        const rounds=new Set(), reviews=new Set();
         out.nodes.push({id:n.id,parent:typeof n.parent==='string'&&n.parent!==n.id?n.parent:'',title:str(n.title),status:statuses.includes(n.status)?n.status:statuses[0],
+        revisionOffset:clamp(n.revisionOffset??0,-1000000,1000000,0), reviews:(Array.isArray(n.reviews)?n.reviews:[]).filter(r=>r&&str(r.id)&&!reviews.has(r.id)&&reviews.add(r.id)&&isDate(r.done)).map(r=>({id:r.id,done:r.done})),
         rounds:(Array.isArray(n.rounds)?n.rounds:[]).filter(r=>r&&str(r.id)&&!rounds.has(r.id)&&rounds.add(r.id)&&isDate(r.due)).map(r=>({id:r.id,due:r.due,done:isDate(r.done)?r.done:'',cycle:cycleIds.has(r.cycle)?r.cycle:'',number:clamp(r.number ?? 0,0,999)}))});
       }
       const nodes=new Map(out.nodes.map(n=>[n.id,n]));
@@ -141,4 +142,28 @@ function cycleStats(rows,today=day()){
     completeTopics:new Set(rows.filter(r=>r.done&&!pending.some(p=>p.node.id===r.node.id)).map(r=>r.node.id)).size};
 }
 function bankTotals(plan){return plan.banks.reduce((r,b)=>({done:r.done+b.done,total:r.total+b.total}),{done:0,total:0});}
-module.exports={ALL_SUBJECTS,checkKey,matchesSubject,attachSubject,stages,subjectId,statuses,sections,colors,day,afterDays,str,isDate,clamp,prefs,fresh,id,normalize,children,subtree,tally,dueRounds,addRounds,cleanOffsets,leavesIn,createCycle,cycleStats,bankTotals};
+// The glance view counts completed reviews, not scheduled dates or syllabus status.
+function reviewCount(node){return (node.rounds??[]).filter(r=>r.done).length+(node.reviews??[]).length;}
+function currentRevision(node){return Math.max(1,reviewCount(node)+1+(node.revisionOffset??0));}
+function setRevision(node,number){if(!Number.isInteger(number)||number<1||number>9999)return false;node.revisionOffset=number-1-reviewCount(node);return true;}
+function nextReview(plan,node){
+ const archived=new Set(plan.cycles.filter(c=>c.archived).map(c=>c.id));
+ return (node.rounds??[]).filter(r=>!r.done&&!archived.has(r.cycle)).sort((a,b)=>a.due.localeCompare(b.due)||(a.number??0)-(b.number??0))[0];
+}
+function completeReview(plan,node,today=day()){
+ if(!isDate(today))return null;
+ const pending=nextReview(plan,node);
+ if(pending){pending.done=today;return {kind:'round',id:pending.id};}
+ node.reviews??=[];const record={id:id(),done:today};node.reviews.push(record);return {kind:'review',id:record.id};
+}
+function undoReview(node,record){
+ if(!record)return false;
+ if(record.kind==='round'){const r=node.rounds.find(r=>r.id===record.id&&r.done);if(!r)return false;r.done='';return true;}
+ if(record.kind==='review'){const before=node.reviews?.length??0;node.reviews=(node.reviews??[]).filter(r=>r.id!==record.id);return node.reviews.length!==before;}
+ return false;
+}
+function revisionRange(plan,node){
+ const leaves=leavesIn(plan,node.id), values=leaves.map(currentRevision);
+ return {min:Math.min(...values),max:Math.max(...values),count:values.length};
+}
+module.exports={reviewCount,currentRevision,setRevision,nextReview,completeReview,undoReview,revisionRange,ALL_SUBJECTS,checkKey,matchesSubject,attachSubject,stages,subjectId,statuses,sections,colors,day,afterDays,str,isDate,clamp,prefs,fresh,id,normalize,children,subtree,tally,dueRounds,addRounds,cleanOffsets,leavesIn,createCycle,cycleStats,bankTotals};

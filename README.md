@@ -1,6 +1,6 @@
 # Study Dashboard for Obsidian
 
-**A local revision tracker with a syllabus and a question-bank tracker inside it.** Build a syllabus to match the way you study, schedule several named revision cycles at once, and see the topics and rounds that are overdue or finished.
+**A glanceable local revision tracker for Obsidian.** See the current revision cycle for every subject and optional topic, then mark a revision done in one click. Advanced scheduling, syllabus and resources remain available under More.
 
 **Project and repository:** `study-dashboard`. The plugin display name is **Study Dashboard**. The internal ID and the install folder below remain unchanged so the first manual install, saved data, and existing dashboard blocks keep working.
 
@@ -30,7 +30,17 @@ After the source repository has a GitHub release, install and enable **Obsidian4
 - An older unlinked block still offers **Set up dashboard → Link an existing plan** so you can reconnect prior data, often named **My study plan**. A legacy note that already has a working link is left as it is unless you choose to relink it.
 - Use Live Preview or Reading view to see the dashboard. Source mode shows the block. **Ctrl+E** toggles views of the same note; it does not change its filename or heading.
 
-## 1. Build the syllabus
+## Daily workflow (v2.0)
+
+- Open your existing note; the new revision tracker is the default. Your exam names, note links, subjects, topics and existing review dates are retained.
+- Choose **+ Subject**. Start at Cycle 1, or enter the current cycle if you've already revised it. No due dates or named schedules are required.
+- **Topics are optional.** Choose **+ Topic** on a subject to track individual topics independently. A subject with topics displays their current cycle or range (for example, Cycles 1–3); its earlier subject-level history remains available through Edit.
+- Choose **Done** to finish the current revision and advance to the next cycle. Undo the last action with the curved arrow. Choose **⋯** to rename an item, set its current cycle, or see its dated completion history.
+- The cycle number means the next/current revision, not the number of completed reviews. Existing completed rounds initialize the display. Manually setting the current cycle changes the displayed starting point without creating fictitious dated reviews or deleting any recorded completions.
+- If an active scheduled round is pending, Done completes that round; otherwise it records an unscheduled review. Archived schedules remain archived and their historical completions are counted.
+- Choose **More** to open the original scheduling, reading material, question banks, syllabus and layout preferences. Use **Back to revision tracker** to return. The full advanced controls remain optional and are described below.
+
+## Advanced view: 1. Build the syllabus
 
 At the top, click **+ Subject** and give it a name. Every item has its own status: **Not started**, **In progress**, or **Done**. Under any item, click **Add …** to nest another item. You can start with a single level and add detail later. Parent items collapse individually. Find an item by name or filter by status; ancestor paths remain visible so you can see where it belongs.
 
@@ -110,6 +120,6 @@ npm run build
 npm test
 ```
 
-The tree includes reproducible sources under `src/`, model tests, a built plugin, and an optional Chromium UI integration test (`tests/browser.cjs`; set `PLAYWRIGHT_DIR` and `CHROMIUM_PATH` for an external Playwright install). To publish, push this tree to the dedicated repository, then push tag `v1.1.2`. The GitHub workflow validates the manifest, builds the plugin, runs tests, and attaches `main.js`, `manifest.json`, and `styles.css` to the release.
+The tree includes reproducible sources under `src/`, model tests, a built plugin, and an optional Chromium UI integration tests (`tests/glance-browser.cjs` and `tests/browser.cjs`; set `PLAYWRIGHT_DIR` and `CHROMIUM_PATH` for an external Playwright install). To publish, push this tree to the dedicated repository, then push tag `v2.0.0`. The GitHub workflow validates the manifest, builds the plugin, runs tests, and attaches `main.js`, `manifest.json`, and `styles.css` to the release.
 
 Created by **[Tanish Vijay](https://tanish.digital)**. MIT licensed. When reusing or redistributing the source, retain its attribution and the MIT copyright and license notice.

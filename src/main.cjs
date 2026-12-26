@@ -152,7 +152,7 @@ module.exports=class StudyPlanner extends Plugin {
     const p=this.data.plans[key];
     const safe=s=>String(s).replace(/[\r\n]+/g,' ').replace(/[\\<>]/g,'\\$&');
     const out=['# '+safe(p.name)+' Study Dashboard snapshot','','Exported '+M.day()+'. This is a static copy; it does not edit the dashboard.','','## Syllabus'];
-    const walk=(id,depth)=>{for(const n of M.children(p,id)){out.push('  '.repeat(depth)+'- '+safe(n.title)+' ('+safe(n.status)+')');walk(n.id,depth+1);}};walk('',0);
+    const walk=(id,depth)=>{for(const n of M.children(p,id)){out.push('  '.repeat(depth)+'- '+safe(n.title)+' ('+safe(n.status)+', current revision '+M.currentRevision(n)+')');for(const review of n.reviews??[])out.push('  '.repeat(depth+1)+'- Review completed '+review.done);walk(n.id,depth+1);}};walk('',0);
     out.push('','## Scheduled revisions');
     for(const r of M.dueRounds(p)){const cycle=p.cycles.find(x=>x.id===r.cycle);out.push('- '+safe(r.node.title)+' · '+safe(cycle?.name??'One-off')+' · Round '+(r.number||'—')+' · Due '+r.due+(r.done?' · Done '+r.done:''));}
     for(const [key,heading] of [['materials','Reading material'],['banks','Question banks']]){
@@ -204,7 +204,7 @@ module.exports=class StudyPlanner extends Plugin {
  }
 }
 class Board extends MarkdownRenderChild {
- constructor(root,plugin,fixed,path){super(root);this.root=root;this.plugin=plugin;this.fixed=fixed;this.path=path;this.collapsed=new Set();this.query='';this.status='';this.rev='pending';this.cycle='active';this.bank='all';this.stage=new Map();}
+ constructor(root,plugin,fixed,path){super(root);this.root=root;this.plugin=plugin;this.fixed=fixed;this.path=path;this.collapsed=new Set();this.query='';this.status='';this.rev='pending';this.cycle='active';this.bank='all';this.stage=new Map();this.advanced=false;this.glanceCollapsed=new Set();this.undoRecords=new Map();}
  onload(){this.plugin.views.add(this);this.draw();}
  onunload(){this.plugin.views.delete(this);}
  edit(title,form){new Editor(this.plugin.app,title,form).open();}
@@ -232,6 +232,8 @@ class Board extends MarkdownRenderChild {
   }
   r.style.setProperty('--spl-accent',p.prefs.color);
   const tools=el(r,'div',undefined,'spl-layout-tools');
+  if(!this.advanced){this.glance(r);return;}
+  btn(tools,'Back to revision tracker',()=>{this.advanced=false;this.draw();},'spl-layout-button');
   btn(tools,'Customize layout',()=>this.customize(),'spl-layout-button');
   const grid=el(r,'div',undefined,'spl-grid spl-layout-grid');
   for(const sec of p.prefs.order){
@@ -246,6 +248,98 @@ class Board extends MarkdownRenderChild {
   }
   if(grid.childElementCount===0)el(r,'p','All panels are hidden. Open Customize layout to show them.','spl-muted');
   if(fieldKey){const f=[...r.querySelectorAll('[data-spl-focus]')].find(x=>x.dataset.splFocus===fieldKey);if(f){f.focus({preventScroll:true});if(cursor!==null)f.setSelectionRange(cursor,cursor);}}
+ }
+ glance(root){
+  const p=this.plan, board=el(root,'section',undefined,'spl-glance');
+  board.setAttribute('aria-label','Revision tracker');
+  const header=el(board,'header',undefined,'spl-glance-header');
+  const title=el(header,'div');
+  el(title,'span',p.name,'spl-kicker');
+  el(title,'h2','Revision tracker');
+  el(title,'p','See your current revision cycle. Mark it done to move to the next.','spl-muted');
+  const toolbar=el(header,'div',undefined,'spl-glance-actions');
+  btn(toolbar,'+ Subject',()=>this.glanceEditor(''), 'mod-cta');
+  btn(toolbar,'More',()=>{this.advanced=true;this.draw();},'spl-glance-more').setAttribute('aria-label','More: scheduling, resources and settings');
+  const subjects=M.children(p,'');
+  if(!subjects.length){const empty=el(board,'div',undefined,'spl-glance-empty');el(empty,'strong','Start with a subject');el(empty,'p','Topics are optional. Track a whole subject or individual topics.','spl-muted');return;}
+  const list=el(board,'div',undefined,'spl-glance-list');
+  for(const subject of subjects){
+   const card=el(list,'article',undefined,'spl-glance-card');card.setAttribute('aria-label',subject.title);
+   this.glanceRow(card,subject,0);
+  }
+ }
+ glanceRow(parent,node,depth){
+  const children=M.children(this.plan,node.id);
+  const row=el(parent,'div',undefined,'spl-glance-row'+(depth?' spl-glance-topic':' spl-glance-subject'));
+  row.dataset.node=node.id;
+  const name=el(row,'div',undefined,'spl-glance-name');
+  if(children.length){
+   const collapse=btn(name,this.glanceCollapsed.has(node.id)?'▸':'▾',()=>{this.glanceCollapsed.has(node.id)?this.glanceCollapsed.delete(node.id):this.glanceCollapsed.add(node.id);this.draw();},'spl-glance-icon');
+   collapse.setAttribute('aria-label',(this.glanceCollapsed.has(node.id)?'Expand ':'Collapse ')+node.title);
+   collapse.setAttribute('aria-expanded',String(!this.glanceCollapsed.has(node.id)));
+  }
+  const label=el(name,depth?'strong':'h3',node.title);label.title=this.breadcrumb(node);
+  const status=el(row,'div',undefined,'spl-glance-state');
+  const actions=el(row,'div',undefined,'spl-glance-row-actions');
+  if(children.length){
+   const {min,max,count}=M.revisionRange(this.plan,node);
+   const badge=el(status,'span',min===max?'Cycle '+min:'Cycles '+min+'–'+max,'spl-cycle-badge'+(min!==max?' spl-mixed':''));
+   badge.dataset.cycle=String(min);badge.title='Current cycle range across '+count+' topics';
+   el(status,'small',count+' '+(count===1?'topic':'topics'),'spl-muted');
+  }else{
+   const cycle=M.currentRevision(node), badge=el(status,'span','Cycle '+cycle,'spl-cycle-badge');
+   badge.dataset.cycle=String(cycle);
+   const done=M.nextReview(this.plan,node);
+   if(done)el(status,'small','Due '+done.due,'spl-muted');
+   const complete=btn(actions,'Done',()=>{
+    complete.disabled=true;let record;
+    this.choose(this.change(p=>{const n=p.nodes.find(x=>x.id===node.id);if(n){record=M.completeReview(p,n);if(record)this.undoRecords.set(node.id,record);}}));
+   },'spl-glance-done');
+   complete.setAttribute('aria-label','Complete revision for '+node.title);
+   if(this.undoRecords.has(node.id)){
+    const undo=btn(actions,'↶',()=>{const rec=this.undoRecords.get(node.id);this.undoRecords.delete(node.id);this.choose(this.change(p=>{const n=p.nodes.find(x=>x.id===node.id);if(n)M.undoReview(n,rec);}));},'spl-glance-icon');
+    undo.setAttribute('aria-label','Undo last revision for '+node.title);undo.title='Undo last revision';
+   }
+  }
+  if(!depth||children.length){
+   const add=btn(actions,'+ Topic',()=>this.glanceEditor(node.id),'spl-glance-add');
+   add.setAttribute('aria-label','Add topic to '+node.title);
+  }
+  const edit=btn(actions,'⋯',()=>this.glanceEditor(node.parent,node),'spl-glance-icon');
+  edit.setAttribute('aria-label','Edit '+node.title);edit.title='Edit '+node.title;
+  if(children.length&&!this.glanceCollapsed.has(node.id)){
+   const list=el(parent,'div',undefined,'spl-glance-children');
+   for(const child of children)this.glanceRow(list,child,depth+1);
+  }
+ }
+ glanceEditor(parent,existing){
+  const branch=existing&&M.children(this.plan,existing.id).length;
+  const type=parent?'Topic':'Subject';
+  this.edit(existing?'Edit '+type:'Add '+type,(f,modal)=>{
+   const name=field(f,type+' name',existing?.title??'');name.required=true;name.maxLength=100;
+   let cycle=null;
+   if(!branch){
+    cycle=field(f,'Current revision cycle',String(existing?M.currentRevision(existing):1),'number');cycle.min=1;cycle.max=9999;cycle.step=1;cycle.required=true;
+    el(f,'p','Cycle 1 is your first revision. Changing this number keeps your previous revision records.','spl-muted');
+   }else el(f,'p','This subject shows the range of current cycles across its topics. Edit or complete each topic individually.','spl-muted');
+   if(existing){
+    const history=el(f,'details',undefined,'spl-optional');el(history,'summary','Revision history');
+    const completed=[...(existing.reviews??[]).map(r=>({done:r.done,label:'Review'})),...existing.rounds.filter(r=>r.done).map(r=>({done:r.done,label:'Scheduled review'}))].sort((a,b)=>b.done.localeCompare(a.done));
+    if(!completed.length)el(history,'p','No dated completions recorded.','spl-muted');
+    for(const record of completed)el(history,'p',record.done+' · '+record.label,'spl-muted');
+    btn(f,'Delete '+type.toLowerCase()+'…',()=>{modal.close();this.confirmDelete(existing);});
+   }
+   return ()=>{
+    const title=M.str(name.value), value=cycle?Number(cycle.value):null;
+    if(!title||(cycle&&(!Number.isInteger(value)||value<1||value>9999)))return false;
+    return this.change(p=>{
+     let n=existing?p.nodes.find(x=>x.id===existing.id):null;
+     if(existing&&!n)return;
+     if(!n){n={id:M.id(),parent,title,status:M.statuses[0],rounds:[],reviews:[],revisionOffset:0};p.nodes.push(n);}
+     n.title=title;if(cycle&&value!==M.currentRevision(n))M.setRevision(n,value);
+    });
+   };
+  });
  }
  customize(){
   const current=this.plan.prefs;

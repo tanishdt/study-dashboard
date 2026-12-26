@@ -24,7 +24,7 @@ var require_model = __commonJS({
     var fresh = (name = "My study plan") => ({ name, nodes: [], banks: [], materials: [], cycles: [], prefs: prefs() });
     var id = () => Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, "0")).join("");
     function normalize(raw) {
-      const output = { version: 4, active: "", plans: {}, notePlans: {} };
+      const output = { version: 5, active: "", plans: {}, notePlans: {} };
       if (raw && typeof raw === "object" && raw.plans && typeof raw.plans === "object") {
         for (const [key, p] of Object.entries(raw.plans)) {
           if (!/^[\w-]{1,80}$/.test(key) || !Object.hasOwn(raw.plans, key) || ["__proto__", "constructor", "prototype"].includes(key) || !p || typeof p !== "object") continue;
@@ -60,12 +60,14 @@ var require_model = __commonJS({
           for (const n of Array.isArray(p.nodes) ? p.nodes : []) {
             if (!n || !str(n.title) || !str(n.id) || seen.has(n.id)) continue;
             seen.add(n.id);
-            const rounds = /* @__PURE__ */ new Set();
+            const rounds = /* @__PURE__ */ new Set(), reviews = /* @__PURE__ */ new Set();
             out.nodes.push({
               id: n.id,
               parent: typeof n.parent === "string" && n.parent !== n.id ? n.parent : "",
               title: str(n.title),
               status: statuses.includes(n.status) ? n.status : statuses[0],
+              revisionOffset: clamp(n.revisionOffset ?? 0, -1e6, 1e6, 0),
+              reviews: (Array.isArray(n.reviews) ? n.reviews : []).filter((r) => r && str(r.id) && !reviews.has(r.id) && reviews.add(r.id) && isDate(r.done)).map((r) => ({ id: r.id, done: r.done })),
               rounds: (Array.isArray(n.rounds) ? n.rounds : []).filter((r) => r && str(r.id) && !rounds.has(r.id) && rounds.add(r.id) && isDate(r.due)).map((r) => ({ id: r.id, due: r.due, done: isDate(r.done) ? r.done : "", cycle: cycleIds.has(r.cycle) ? r.cycle : "", number: clamp(r.number ?? 0, 0, 999) }))
             });
           }
@@ -204,7 +206,53 @@ var require_model = __commonJS({
     function bankTotals(plan) {
       return plan.banks.reduce((r, b) => ({ done: r.done + b.done, total: r.total + b.total }), { done: 0, total: 0 });
     }
-    module2.exports = { ALL_SUBJECTS, checkKey, matchesSubject, attachSubject, stages, subjectId, statuses, sections, colors, day, afterDays, str, isDate, clamp, prefs, fresh, id, normalize, children, subtree, tally, dueRounds, addRounds, cleanOffsets, leavesIn, createCycle, cycleStats, bankTotals };
+    function reviewCount(node) {
+      return (node.rounds ?? []).filter((r) => r.done).length + (node.reviews ?? []).length;
+    }
+    function currentRevision(node) {
+      return Math.max(1, reviewCount(node) + 1 + (node.revisionOffset ?? 0));
+    }
+    function setRevision(node, number) {
+      if (!Number.isInteger(number) || number < 1 || number > 9999) return false;
+      node.revisionOffset = number - 1 - reviewCount(node);
+      return true;
+    }
+    function nextReview(plan, node) {
+      const archived = new Set(plan.cycles.filter((c) => c.archived).map((c) => c.id));
+      return (node.rounds ?? []).filter((r) => !r.done && !archived.has(r.cycle)).sort((a, b) => a.due.localeCompare(b.due) || (a.number ?? 0) - (b.number ?? 0))[0];
+    }
+    function completeReview(plan, node, today = day()) {
+      if (!isDate(today)) return null;
+      const pending = nextReview(plan, node);
+      if (pending) {
+        pending.done = today;
+        return { kind: "round", id: pending.id };
+      }
+      node.reviews ??= [];
+      const record = { id: id(), done: today };
+      node.reviews.push(record);
+      return { kind: "review", id: record.id };
+    }
+    function undoReview(node, record) {
+      if (!record) return false;
+      if (record.kind === "round") {
+        const r = node.rounds.find((r2) => r2.id === record.id && r2.done);
+        if (!r) return false;
+        r.done = "";
+        return true;
+      }
+      if (record.kind === "review") {
+        const before = node.reviews?.length ?? 0;
+        node.reviews = (node.reviews ?? []).filter((r) => r.id !== record.id);
+        return node.reviews.length !== before;
+      }
+      return false;
+    }
+    function revisionRange(plan, node) {
+      const leaves = leavesIn(plan, node.id), values = leaves.map(currentRevision);
+      return { min: Math.min(...values), max: Math.max(...values), count: values.length };
+    }
+    module2.exports = { reviewCount, currentRevision, setRevision, nextReview, completeReview, undoReview, revisionRange, ALL_SUBJECTS, checkKey, matchesSubject, attachSubject, stages, subjectId, statuses, sections, colors, day, afterDays, str, isDate, clamp, prefs, fresh, id, normalize, children, subtree, tally, dueRounds, addRounds, cleanOffsets, leavesIn, createCycle, cycleStats, bankTotals };
   }
 });
 
@@ -526,7 +574,8 @@ module.exports = class StudyPlanner extends Plugin {
         const out = ["# " + safe(p.name) + " Study Dashboard snapshot", "", "Exported " + M.day() + ". This is a static copy; it does not edit the dashboard.", "", "## Syllabus"];
         const walk = (id, depth) => {
           for (const n of M.children(p, id)) {
-            out.push("  ".repeat(depth) + "- " + safe(n.title) + " (" + safe(n.status) + ")");
+            out.push("  ".repeat(depth) + "- " + safe(n.title) + " (" + safe(n.status) + ", current revision " + M.currentRevision(n) + ")");
+            for (const review of n.reviews ?? []) out.push("  ".repeat(depth + 1) + "- Review completed " + review.done);
             walk(n.id, depth + 1);
           }
         };
@@ -619,6 +668,9 @@ var Board = class extends MarkdownRenderChild {
     this.cycle = "active";
     this.bank = "all";
     this.stage = /* @__PURE__ */ new Map();
+    this.advanced = false;
+    this.glanceCollapsed = /* @__PURE__ */ new Set();
+    this.undoRecords = /* @__PURE__ */ new Map();
   }
   onload() {
     this.plugin.views.add(this);
@@ -664,6 +716,14 @@ var Board = class extends MarkdownRenderChild {
     }
     r.style.setProperty("--spl-accent", p.prefs.color);
     const tools = el(r, "div", void 0, "spl-layout-tools");
+    if (!this.advanced) {
+      this.glance(r);
+      return;
+    }
+    btn(tools, "Back to revision tracker", () => {
+      this.advanced = false;
+      this.draw();
+    }, "spl-layout-button");
     btn(tools, "Customize layout", () => this.customize(), "spl-layout-button");
     const grid = el(r, "div", void 0, "spl-grid spl-layout-grid");
     for (const sec of p.prefs.order) {
@@ -690,6 +750,142 @@ var Board = class extends MarkdownRenderChild {
         if (cursor !== null) f.setSelectionRange(cursor, cursor);
       }
     }
+  }
+  glance(root) {
+    const p = this.plan, board = el(root, "section", void 0, "spl-glance");
+    board.setAttribute("aria-label", "Revision tracker");
+    const header = el(board, "header", void 0, "spl-glance-header");
+    const title = el(header, "div");
+    el(title, "span", p.name, "spl-kicker");
+    el(title, "h2", "Revision tracker");
+    el(title, "p", "See your current revision cycle. Mark it done to move to the next.", "spl-muted");
+    const toolbar = el(header, "div", void 0, "spl-glance-actions");
+    btn(toolbar, "+ Subject", () => this.glanceEditor(""), "mod-cta");
+    btn(toolbar, "More", () => {
+      this.advanced = true;
+      this.draw();
+    }, "spl-glance-more").setAttribute("aria-label", "More: scheduling, resources and settings");
+    const subjects = M.children(p, "");
+    if (!subjects.length) {
+      const empty = el(board, "div", void 0, "spl-glance-empty");
+      el(empty, "strong", "Start with a subject");
+      el(empty, "p", "Topics are optional. Track a whole subject or individual topics.", "spl-muted");
+      return;
+    }
+    const list = el(board, "div", void 0, "spl-glance-list");
+    for (const subject of subjects) {
+      const card = el(list, "article", void 0, "spl-glance-card");
+      card.setAttribute("aria-label", subject.title);
+      this.glanceRow(card, subject, 0);
+    }
+  }
+  glanceRow(parent, node, depth) {
+    const children = M.children(this.plan, node.id);
+    const row = el(parent, "div", void 0, "spl-glance-row" + (depth ? " spl-glance-topic" : " spl-glance-subject"));
+    row.dataset.node = node.id;
+    const name = el(row, "div", void 0, "spl-glance-name");
+    if (children.length) {
+      const collapse = btn(name, this.glanceCollapsed.has(node.id) ? "\u25B8" : "\u25BE", () => {
+        this.glanceCollapsed.has(node.id) ? this.glanceCollapsed.delete(node.id) : this.glanceCollapsed.add(node.id);
+        this.draw();
+      }, "spl-glance-icon");
+      collapse.setAttribute("aria-label", (this.glanceCollapsed.has(node.id) ? "Expand " : "Collapse ") + node.title);
+      collapse.setAttribute("aria-expanded", String(!this.glanceCollapsed.has(node.id)));
+    }
+    const label = el(name, depth ? "strong" : "h3", node.title);
+    label.title = this.breadcrumb(node);
+    const status = el(row, "div", void 0, "spl-glance-state");
+    const actions = el(row, "div", void 0, "spl-glance-row-actions");
+    if (children.length) {
+      const { min, max, count } = M.revisionRange(this.plan, node);
+      const badge = el(status, "span", min === max ? "Cycle " + min : "Cycles " + min + "\u2013" + max, "spl-cycle-badge" + (min !== max ? " spl-mixed" : ""));
+      badge.dataset.cycle = String(min);
+      badge.title = "Current cycle range across " + count + " topics";
+      el(status, "small", count + " " + (count === 1 ? "topic" : "topics"), "spl-muted");
+    } else {
+      const cycle = M.currentRevision(node), badge = el(status, "span", "Cycle " + cycle, "spl-cycle-badge");
+      badge.dataset.cycle = String(cycle);
+      const done = M.nextReview(this.plan, node);
+      if (done) el(status, "small", "Due " + done.due, "spl-muted");
+      const complete = btn(actions, "Done", () => {
+        complete.disabled = true;
+        let record;
+        this.choose(this.change((p) => {
+          const n = p.nodes.find((x) => x.id === node.id);
+          if (n) {
+            record = M.completeReview(p, n);
+            if (record) this.undoRecords.set(node.id, record);
+          }
+        }));
+      }, "spl-glance-done");
+      complete.setAttribute("aria-label", "Complete revision for " + node.title);
+      if (this.undoRecords.has(node.id)) {
+        const undo = btn(actions, "\u21B6", () => {
+          const rec = this.undoRecords.get(node.id);
+          this.undoRecords.delete(node.id);
+          this.choose(this.change((p) => {
+            const n = p.nodes.find((x) => x.id === node.id);
+            if (n) M.undoReview(n, rec);
+          }));
+        }, "spl-glance-icon");
+        undo.setAttribute("aria-label", "Undo last revision for " + node.title);
+        undo.title = "Undo last revision";
+      }
+    }
+    if (!depth || children.length) {
+      const add = btn(actions, "+ Topic", () => this.glanceEditor(node.id), "spl-glance-add");
+      add.setAttribute("aria-label", "Add topic to " + node.title);
+    }
+    const edit = btn(actions, "\u22EF", () => this.glanceEditor(node.parent, node), "spl-glance-icon");
+    edit.setAttribute("aria-label", "Edit " + node.title);
+    edit.title = "Edit " + node.title;
+    if (children.length && !this.glanceCollapsed.has(node.id)) {
+      const list = el(parent, "div", void 0, "spl-glance-children");
+      for (const child of children) this.glanceRow(list, child, depth + 1);
+    }
+  }
+  glanceEditor(parent, existing) {
+    const branch = existing && M.children(this.plan, existing.id).length;
+    const type = parent ? "Topic" : "Subject";
+    this.edit(existing ? "Edit " + type : "Add " + type, (f, modal) => {
+      const name = field(f, type + " name", existing?.title ?? "");
+      name.required = true;
+      name.maxLength = 100;
+      let cycle = null;
+      if (!branch) {
+        cycle = field(f, "Current revision cycle", String(existing ? M.currentRevision(existing) : 1), "number");
+        cycle.min = 1;
+        cycle.max = 9999;
+        cycle.step = 1;
+        cycle.required = true;
+        el(f, "p", "Cycle 1 is your first revision. Changing this number keeps your previous revision records.", "spl-muted");
+      } else el(f, "p", "This subject shows the range of current cycles across its topics. Edit or complete each topic individually.", "spl-muted");
+      if (existing) {
+        const history = el(f, "details", void 0, "spl-optional");
+        el(history, "summary", "Revision history");
+        const completed = [...(existing.reviews ?? []).map((r) => ({ done: r.done, label: "Review" })), ...existing.rounds.filter((r) => r.done).map((r) => ({ done: r.done, label: "Scheduled review" }))].sort((a, b) => b.done.localeCompare(a.done));
+        if (!completed.length) el(history, "p", "No dated completions recorded.", "spl-muted");
+        for (const record of completed) el(history, "p", record.done + " \xB7 " + record.label, "spl-muted");
+        btn(f, "Delete " + type.toLowerCase() + "\u2026", () => {
+          modal.close();
+          this.confirmDelete(existing);
+        });
+      }
+      return () => {
+        const title = M.str(name.value), value = cycle ? Number(cycle.value) : null;
+        if (!title || cycle && (!Number.isInteger(value) || value < 1 || value > 9999)) return false;
+        return this.change((p) => {
+          let n = existing ? p.nodes.find((x) => x.id === existing.id) : null;
+          if (existing && !n) return;
+          if (!n) {
+            n = { id: M.id(), parent, title, status: M.statuses[0], rounds: [], reviews: [], revisionOffset: 0 };
+            p.nodes.push(n);
+          }
+          n.title = title;
+          if (cycle && value !== M.currentRevision(n)) M.setRevision(n, value);
+        });
+      };
+    });
   }
   customize() {
     const current = this.plan.prefs;

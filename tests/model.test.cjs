@@ -85,3 +85,43 @@ test('note edits replace only a blank dashboard fence, safely relink, and preser
  assert.deepEqual(restored.plans.first.prefs.hidden,['overview']);
  assert.equal(restored.plans.second.prefs.widths.materials,6);
  });
+
+test('glance view advances an independent topic, preserves history and recalculates subject ranges',()=>{
+ const p=syllabus(), a=p.nodes.find(x=>x.id==='Topic A'), b=p.nodes.find(x=>x.id==='Topic B'), subject=p.nodes[0];
+ assert.equal(m.currentRevision(a),1);
+ assert.equal(m.currentRevision(b),1);
+ const record=m.completeReview(p,a,'2026-12-26');
+ assert.equal(m.currentRevision(a),2);assert.equal(m.currentRevision(b),1);
+ assert.deepEqual(m.revisionRange(p,subject),{min:1,max:2,count:3});
+ assert.equal(m.setRevision(b,3),true);assert.equal(b.rounds.length,0);
+ assert.equal(m.currentRevision(b),3);
+ const restored=m.normalize({version:5,plans:{default:p}}).plans.default;
+ const c=restored.nodes.find(x=>x.id==='Topic A');
+ assert.deepEqual(c.reviews,[{id:record.id,done:'2026-12-26'}]);
+ assert.equal(m.currentRevision(c),2);assert.equal(m.undoReview(c,record),true);
+ assert.equal(m.currentRevision(c),1);
+ assert.equal(m.currentRevision(restored.nodes.find(x=>x.id==='Topic B')),3);
+});
+test('legacy scheduled completions seed current cycles; quick completion uses pending schedule, not archived rounds',()=>{
+ const p=m.fresh('CFA'), a=n('Quant');p.nodes=[a];
+ const first=m.createCycle(p,{name:'January',start:'2027-01-01',offsets:[0,7],scope:'Quant'});
+ const old=m.createCycle(p,{name:'Old',start:'2026-12-01',offsets:[0,7],scope:'Quant'});old.archived=true;
+ a.rounds.find(r=>r.cycle===old.id).done='2026-12-01';
+ const before=JSON.parse(JSON.stringify(a.rounds));
+ assert.equal(m.currentRevision(a),2);
+ const record=m.completeReview(p,a,'2026-12-26');
+ assert.equal(record.kind,'round');
+ assert.equal(a.rounds.find(r=>r.id===record.id).cycle,first.id);
+ assert.equal(m.currentRevision(a),3);
+ const snapshot=JSON.stringify(a.rounds);
+ assert(m.setRevision(a,5));assert.equal(m.currentRevision(a),5);assert.equal(JSON.stringify(a.rounds),snapshot);
+ assert(m.undoReview(a,record));assert.deepEqual(a.rounds,before);assert.equal(m.currentRevision(a),4);
+});
+test('unscheduled manual reviews do not obstruct later scheduled one-offs or create fake dates',()=>{
+ const p=m.fresh(), a=n('Ethics');p.nodes=[a];
+ m.completeReview(p,a,'2026-12-26');assert.equal(a.rounds.length,0);
+ assert(m.addRounds(a,[1,7],new Date(2026,11,26)));
+ assert.equal(m.setRevision(a,1),true);assert.equal(a.reviews.length,1);
+ assert.equal(m.currentRevision(a),1);m.completeReview(p,a,'2026-12-27');assert.equal(m.currentRevision(a),2);
+ assert.equal(m.setRevision(a,0),false);assert.equal(m.setRevision(a,1.5),false);
+});
