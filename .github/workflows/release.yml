@@ -29,4 +29,4 @@ jobs:
         run: |
           tag="v$(node -p 'require("./manifest.json").version')"
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
-          gh release create "$tag" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "Study Dashboard ${tag#v}" --notes "New and Manage commands work with named exam dashboards. Opening the dashboard stays in your current Markdown note and no longer changes the note you are editing. Automatic note links, colorful panels, and saved drag-and-drop layouts are included. See the README for the Markdown file trail."
+          gh release create "$tag" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "Study Dashboard ${tag#v}" --notes "Study Dashboard 2.0: a compact revision tracker is now the default. Optional topics have independent current cycles, one-click completion and undo, and editable starting revisions. Existing plan IDs, scheduled rounds, reading materials, banks, and layouts are preserved. More opens the advanced view. Model and 360px/1024px Chromium entry-point tests passed; native Obsidian has not been tested."
