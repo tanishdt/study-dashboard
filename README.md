@@ -10,16 +10,18 @@
 
 Requires Obsidian 1.4.0 or newer. The plugin is designed for desktop and mobile and does not require an account, a paid service, Dataview, or a network connection to use.
 
+**Latest stable release: [v2.0.0](https://github.com/tanishdt/study-dashboard/releases/tag/v2.0.0).** The release contains the three installable files below. Model and browser integration tests passed for the revision tracker; native Obsidian testing remains pending.
+
 ### Manual install
 
-1. Extract the install ZIP. The resulting folder is called `study-planner-dashboard`.
-2. Place that folder at `.obsidian/plugins/study-planner-dashboard/` inside your vault. If your vault uses a custom Obsidian configuration folder, use its `plugins` directory instead.
-3. Check that the folder contains `main.js`, `manifest.json`, and `styles.css` directly, not inside a second nested folder.
+1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest GitHub release](https://github.com/tanishdt/study-dashboard/releases/latest). The auto-generated source archive is not the installation package.
+2. Create the folder `.obsidian/plugins/study-planner-dashboard/` inside your vault. If your vault uses a custom Obsidian configuration folder, use its `plugins` directory instead.
+3. Place all three downloaded files directly in that folder, not inside a second nested folder.
 4. Reload Obsidian. Open **Settings → Community plugins** and enable **Study Dashboard**. Obsidian’s Restricted mode must be off.
 
 ### Install from GitHub with BRAT
 
-After the source repository has a GitHub release, install and enable **Obsidian42 – BRAT**. Run **BRAT: Plugins: Add a beta plugin for testing** and provide `tanishdt/study-dashboard`. Do not use `tanishdt/study-log`, which is the separate timer plugin. Use BRAT to update from subsequent published releases. This repository ships an Actions workflow for building and releasing the three assets when a release tag is pushed.
+Install and enable **Obsidian42 – BRAT**. Run **BRAT: Plugins: Add a beta plugin for testing** and provide `tanishdt/study-dashboard`. Do not use `tanishdt/study-log`, which is the separate timer plugin. Use BRAT to update from subsequent published releases. This repository ships an Actions workflow for building and releasing the three assets when a release tag is pushed.
 
 ## Open the dashboard
 
